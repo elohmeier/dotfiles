@@ -33,15 +33,12 @@ if status is-interactive
 {{- end }}
 
 {{- if eq .chezmoi.os "darwin" }}
-  set -gx PNPM_HOME "$HOME/Library/pnpm"
   set -gx PYTEST_XDIST_AUTO_NUM_WORKERS 4
 {{- if $brew }}
   fish_add_path {{ trimSuffix "/bin/brew" $brew }}/opt/rustup/bin
 {{- end }}
-{{- else }}
-  set -gx PNPM_HOME "$HOME/.local/share/pnpm"
 {{- end }}
-  fish_add_path "$HOME/.cargo/bin" "$PNPM_HOME" "$HOME/.local/bin" "$HOME/go/bin"
+  fish_add_path "$HOME/.cargo/bin" "$HOME/.local/bin" "$HOME/go/bin"
 
 {{- if .isWSL }}
   # Use wslview as default browser so Python webbrowser.open() works
