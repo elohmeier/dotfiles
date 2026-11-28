@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
 import subprocess
+import time
+from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 from typing import Self
@@ -84,10 +87,31 @@ def scoped(
     return selected, " ".join(terms)
 
 
-def searchable(content: list[app.Record]) -> str:
-    return app.render(
-        [b for b in content if b["type"] not in {"image", "tool_result", "opaque"}]
+# bm25 column weights for (source, position, title, prompt, reply, tools).
+WEIGHTS = (0, 0, 10, 4, 2, 0.3)
+
+
+def strings(value: object) -> str:
+    """Join the string leaves of a tool input so JSON escapes don't merge tokens."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return "\n".join(strings(v) for v in value)
+    return str(value)
+
+
+def searchable(msg: app.Message) -> tuple[str, str, str]:
+    """Split a message into prompt, reply and tool-input text."""
+    blocks = [
+        b for b in msg.content if b["type"] not in {"image", "tool_result", "opaque"}
+    ]
+    text = app.render([b for b in blocks if b["type"] != "tool_call"])
+    tools = "\n".join(
+        f"{b['name']}\n{strings(b['input'])}"
+        for b in blocks
+        if b["type"] == "tool_call"
     )
+    return (text, "", tools) if msg.role == "user" else ("", text, tools)
 
 
 def metadata(meta: app.Record, row: app.Record, store: app.Store) -> None:
@@ -141,9 +165,9 @@ class Index:
         self.db = sqlite3.connect(path, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
-        if self.db.execute("PRAGMA user_version").fetchone()[0] != 2:
+        if self.db.execute("PRAGMA user_version").fetchone()[0] != 3:
             self.db.executescript(
-                "DROP TABLE IF EXISTS search_fts; DROP TABLE IF EXISTS documents; DROP TABLE IF EXISTS sources; PRAGMA user_version=2;"
+                "DROP TABLE IF EXISTS search_fts; DROP TABLE IF EXISTS documents; DROP TABLE IF EXISTS sources; PRAGMA user_version=3; VACUUM;"
             )
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS sources (
@@ -151,7 +175,8 @@ class Index:
                 stamp TEXT, offset INTEGER, digest TEXT, meta TEXT
             );
             CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
-                source UNINDEXED, position UNINDEXED, title, body
+                source UNINDEXED, position UNINDEXED, title, prompt, reply, tools,
+                tokenize='porter unicode61 remove_diacritics 2'
             );
             CREATE TABLE IF NOT EXISTS documents (
                 id INTEGER PRIMARY KEY, source TEXT, position INTEGER
@@ -176,13 +201,13 @@ class Index:
         )
         self.db.execute(f"DELETE FROM documents WHERE {clause}", params)
 
-    def insert(self, source: str, position: int, title: str, body: str) -> None:
+    def insert(self, source: str, position: int, *columns: str) -> None:
         cursor = self.db.execute(
             "INSERT INTO documents(source, position) VALUES (?, ?)", (source, position)
         )
         self.db.execute(
-            "INSERT INTO search_fts(rowid, source, position, title, body) VALUES (?, ?, ?, ?, ?)",
-            (cursor.lastrowid, source, position, title, body),
+            "INSERT INTO search_fts(rowid, source, position, title, prompt, reply, tools) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (cursor.lastrowid, source, position, *columns),
         )
 
     def refresh(self, *, rebuild: bool = False) -> None:
@@ -286,8 +311,7 @@ class Index:
                 **({"user_events": has_events} if store.agent == "codex" else {}),
             )
             for msg in messages:
-                body = searchable(msg.content)
-                self.insert(key, position, "", body)
+                self.insert(key, position, "", *searchable(msg))
                 meta["message_count"] = meta.get("message_count", 0) + 1
                 text = "\n".join(b["text"] for b in msg.content if b["type"] == "text")
                 if msg.role == "user" and text and not meta.get("first_prompt"):
@@ -307,7 +331,9 @@ class Index:
             key,
             -1,
             meta["title"],
+            "",
             " ".join(str(meta.get(k, "")) for k in ["cwd", "branch", "model"]),
+            "",
         )
         self.db.execute(
             "INSERT OR REPLACE INTO sources VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -380,29 +406,61 @@ class Index:
                 }
                 for s in sessions[:limit]
             ]
-        expression = " AND ".join(
-            '"'
-            + t.replace('"', '""')
-            + '"'
-            + ("*" if i == len(terms) - 1 and len(t) >= 2 and not tokens[i][0] else "")
-            for i, t in enumerate(terms)
+        parts = list(
+            dict.fromkeys(
+                '"'
+                + t.replace('"', '""')
+                + '"'
+                + (
+                    "*"
+                    if i == len(terms) - 1 and len(t) >= 2 and not tokens[i][0]
+                    else ""
+                )
+                for i, t in enumerate(terms)
+            )
+        )
+        # Terms may spread across a session; same-message and nearby hits rank higher.
+        queries = {p: 1.0 for p in parts}
+        if len(parts) > 1:
+            queries[" AND ".join(parts)] = 2.0
+            queries[f"NEAR({' '.join(parts)}, 8)"] = 4.0
+        scores: dict[str, float] = defaultdict(float)
+        covered: dict[str, int] = defaultdict(int)
+        best: dict[str, tuple[float, float, str, int]] = {}
+        for expression, weight in queries.items():
+            hits: dict[str, list[tuple[float, int]]] = defaultdict(list)
+            for row in self.db.execute(
+                f"SELECT source, rowid, -bm25(search_fts, {', '.join(map(str, WEIGHTS))}) FROM search_fts WHERE search_fts MATCH ?",
+                (expression,),
+            ):
+                if row[0] in by_path:
+                    hits[row[0]].append((row[2], row[1]))
+            for source, rows in hits.items():
+                score, rowid = max(rows)
+                scores[source] += weight * (score + math.log1p(len(rows)))
+                covered[source] += expression in parts
+                best[source] = max(
+                    best.get(source, (0, 0, "", 0)), (weight, score, expression, rowid)
+                )
+        now = time.time()
+        ranked = sorted(
+            (s for s in scores if covered[s] == len(parts)),
+            key=lambda s: scores[s] / (1 + (now - by_path[s].updated) / 86400 / 180),
+            reverse=True,
         )
         result = []
-        seen = set()
-        for row in self.db.execute(
-            "SELECT source, position, snippet(search_fts, 3, ?, ?, ' … ', 28) AS snippet FROM search_fts WHERE search_fts MATCH ? ORDER BY bm25(search_fts, 0, 0, 5, 1)",
-            (*marks, expression),
-        ):
-            session = by_path.get(row["source"])
-            if session and session.ref not in seen:
-                result.append(
-                    {
-                        **session.data(),
-                        "match_line": row["position"] if row["position"] >= 0 else None,
-                        "snippet": row["snippet"] or session.title,
-                    }
-                )
-                seen.add(session.ref)
-                if len(result) == limit:
-                    break
+        for source in ranked[:limit]:
+            session = by_path[source]
+            _, _, expression, rowid = best[source]
+            row = self.db.execute(
+                "SELECT position, snippet(search_fts, -1, ?, ?, ' … ', 28) AS snippet FROM search_fts WHERE search_fts MATCH ? AND rowid=?",
+                (*marks, expression, rowid),
+            ).fetchone()
+            result.append(
+                {
+                    **session.data(),
+                    "match_line": row["position"] if row["position"] >= 0 else None,
+                    "snippet": row["snippet"] or session.title,
+                }
+            )
         return result
