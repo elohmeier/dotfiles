@@ -387,7 +387,7 @@ last exchange or at the search match, and its resume command. `/` focuses
 search, `j`/`k` move through the list and `y` copies the command. The UI is a
 SvelteKit/shadcn-svelte app in `tools/agent-session-ui`; the install script
 builds it into `scripts/agent_session_ui/` before installing the CLI. For UI
-work, run `agent-session serve` and `pnpm dev` in `tools/agent-session-ui`,
+work, run `agent-session serve` and `npm run dev` in `tools/agent-session-ui`,
 which proxies `/api` to it.
 
 ### Taskwarrior viewer
@@ -458,8 +458,8 @@ source link. Descriptions are rendered as text.
 The frontend lives in `tools/taskwarrior-ui`; the existing
 `home/.chezmoiscripts/run_onchange_after_install-uv-tools.sh.tmpl` builds it into
 `scripts/taskwarrior_ui/` and installs the CLI. For development, run
-`uv run taskwarrior-viewer`, then `pnpm dev` in `tools/taskwarrior-ui` (its `/api`
-proxy uses port 8066). Validate with `pnpm check`, `pnpm test`, `pnpm build`,
+`uv run taskwarrior-viewer`, then `npm run dev` in `tools/taskwarrior-ui` (its `/api`
+proxy uses port 8066). Validate with `npm run check`, `npm test`, `npm run build`,
 and `uv run pytest -q tests/test_taskwarrior_viewer.py`. The backend tests use
 isolated Taskwarrior data, never the live task database.
 
