@@ -118,6 +118,43 @@ def test_partial_line_is_indexed_once_after_it_finishes(workspace):
         assert len(index.search("unicorn", index.sessions())) == 1
 
 
+def test_search_ranks_sessions_by_field_proximity_and_coverage(workspace):
+    cwd, stores = workspace
+    noisy = app.write_pi(
+        stores[0], cwd, "Noisy", [app.message("user", "refactor the module")]
+    )
+    append(
+        noisy.path,
+        pi_message(
+            "call",
+            [
+                {
+                    "type": "toolCall",
+                    "id": "call-id",
+                    "name": "write",
+                    "arguments": {
+                        "content": "identity\n" + "x = 1\n" * 50 + "validation()"
+                    },
+                }
+            ],
+            role="assistant",
+        ),
+    )
+    split = app.write_pi(
+        stores[0],
+        cwd,
+        "Split",
+        [app.message("user", "check the identity"), app.message("user", "validate")],
+    )
+    wanted = app.write_pi(
+        stores[0], cwd, "Wanted", [app.message("user", "set up identity validation")]
+    )
+    with Index() as index:
+        index.refresh()
+        refs = [r["ref"] for r in index.search("identity validation", index.sessions())]
+    assert refs == [wanted.ref, split.ref, noisy.ref]
+
+
 def test_search_indexes_tools_but_excludes_results_and_image_data(workspace):
     cwd, stores = workspace
     session = app.write_pi(
