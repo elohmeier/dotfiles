@@ -1,0 +1,10 @@
+#!/bin/bash
+{{- $theme := includeTemplate "theme" . }}
+{{- $scheme := index (dict "tokyonight_day" "light" "tokyonight_night" "tokyo night" "cyberdream_light" "light" "cyberdream" "terminal") $theme }}
+desired='{"colorScheme":{{ $scheme | toJson }}}'
+current="$(cat)"
+if [ -z "$current" ]; then
+  echo "$desired"
+else
+  echo "$current" | jq ". * $desired"
+fi
