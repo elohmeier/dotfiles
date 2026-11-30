@@ -1,12 +1,19 @@
+import base64
+import gzip
+import hashlib
+import hmac
 import json
 import os
 import plistlib
+import queue
 import re
 import shutil
 import subprocess
 import sys
-import time
+import threading
 import tomllib
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -234,7 +241,7 @@ def test_antigravity_pushover_plugin_and_notifier(render, tmp_path):
     assert ".gemini/config/plugins/pushover/plugin.json" not in entries_off
     assert ".gemini/config/plugins/pushover/hooks.json" not in entries_off
 
-    entries, tools = render(
+    entries, _ = render(
         "linux",
         "tokyonight_day",
         extra_data={"pushoverUserKey": "user-key", "pushoverApiToken": "api-token"},
@@ -252,33 +259,52 @@ def test_antigravity_pushover_plugin_and_notifier(render, tmp_path):
     assert hooks["pushover"]["PreToolUse"][0]["matcher"] == "ask_question"
 
     script_src = entries[".local/bin/agent-pushover-notify"]["contents"]
-    subprocess.run(
-        [tools.get("sh", "sh"), "-n"], input=script_src, text=True, check=True
-    )
+    compile(script_src, "agent-pushover-notify", "exec")
 
+    enc_key = "0" * 64
     encrypted_entries, _ = render(
         "linux",
         "tokyonight_day",
         extra_data={
             "pushoverUserKey": "user-key",
             "pushoverApiToken": "api-token",
-            "pushoverEncryptionKey": "0" * 64,
+            "pushoverEncryptionKey": enc_key,
         },
     )
-    subprocess.run(
-        [tools.get("sh", "sh"), "-n"],
-        input=encrypted_entries[".local/bin/agent-pushover-notify"]["contents"],
-        text=True,
-        check=True,
-    )
+    encrypted_src = encrypted_entries[".local/bin/agent-pushover-notify"]["contents"]
+    compile(encrypted_src, "agent-pushover-notify-encrypted", "exec")
 
-    log = tmp_path / "curl.log"
-    fake_curl = tmp_path / "curl"
-    fake_curl.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\n")
-    fake_curl.chmod(0o755)
+    requests: queue.Queue[dict[str, str]] = queue.Queue()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length).decode()
+            requests.put(
+                {
+                    k: v[0]
+                    for k, v in urllib.parse.parse_qs(
+                        body, keep_blank_values=True
+                    ).items()
+                }
+            )
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    env = {**os.environ, "PUSHOVER_API_URL": f"http://127.0.0.1:{server.server_port}"}
+
     script = tmp_path / "agent-pushover-notify"
-    script.write_text(re.sub(r"\S+/curl\b", str(fake_curl), script_src))
+    script.write_text(script_src)
     script.chmod(0o755)
+    enc_script = tmp_path / "agent-pushover-notify-encrypted"
+    enc_script.write_text(encrypted_src)
+    enc_script.chmod(0o755)
 
     project = tmp_path / "demo-repo"
     project.mkdir()
@@ -298,80 +324,100 @@ def test_antigravity_pushover_plugin_and_notifier(render, tmp_path):
         )
         + "\n"
     )
+    subagent_transcript = tmp_path / "subagent.jsonl"
+    subagent_transcript.write_text(
+        "\n".join(
+            json.dumps(step)
+            for step in (
+                {"type": "SYSTEM_MESSAGE", "content": "sender=parent-id"},
+                {"type": "PLANNER_RESPONSE", "content": "subagent done"},
+            )
+        )
+        + "\n"
+    )
 
-    def wait_for_log():
-        for _ in range(50):
-            if log.exists() and log.stat().st_size > 0:
-                return log.read_text()
-            time.sleep(0.05)
-        raise AssertionError("curl was not invoked")
+    def run_hook(payload: dict, bin_path: Path = script) -> dict:
+        res = subprocess.run(
+            [str(bin_path), "Antigravity"],
+            input=json.dumps(payload),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return json.loads(res.stdout)
 
-    # 1. Stop (normal) reads latest PLANNER_RESPONSE after last USER_INPUT
-    res = subprocess.run(
-        [str(script), "Antigravity"],
-        input=json.dumps(
+    try:
+        # 1. Stop (normal, fullyIdle=true) reads latest PLANNER_RESPONSE after last USER_INPUT
+        assert run_hook(
             {
                 "hookEventName": "Stop",
                 "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
                 "cwd": str(project),
                 "transcriptPath": str(transcript),
             }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(res.stdout) == {"decision": "stop"}
-    sent = wait_for_log()
-    assert "title=demo-repo · Antigravity" in sent
-    assert "message=All tests passed\n—" in sent
-    assert "sound=classical" in sent
+        ) == {"decision": "stop"}
+        sent = requests.get(timeout=3)
+        assert sent["title"] == "demo-repo · Antigravity"
+        assert sent["message"].startswith("All tests passed\n—")
+        assert sent["sound"] == "classical"
 
-    # 2. Stop (USER_CANCELED) suppresses Pushover
-    log.unlink()
-    res = subprocess.run(
-        [str(script), "Antigravity"],
-        input=json.dumps(
+        # 2. Stop (intermediate pause with fullyIdle=false) suppresses Pushover
+        assert run_hook(
+            {
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": False,
+                "cwd": str(project),
+                "transcriptPath": str(transcript),
+            }
+        ) == {"decision": "stop"}
+        with pytest.raises(queue.Empty):
+            requests.get(timeout=0.3)
+
+        # 3. Stop (subagent transcript without USER_INPUT) suppresses Pushover
+        assert run_hook(
+            {
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "fullyIdle": True,
+                "cwd": str(project),
+                "transcriptPath": str(subagent_transcript),
+            }
+        ) == {"decision": "stop"}
+        with pytest.raises(queue.Empty):
+            requests.get(timeout=0.3)
+
+        # 4. Stop (USER_CANCELED) suppresses Pushover
+        assert run_hook(
             {
                 "hookEventName": "Stop",
                 "terminationReason": "USER_CANCELED",
+                "fullyIdle": True,
                 "cwd": str(project),
                 "transcriptPath": str(transcript),
             }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(res.stdout) == {"decision": "stop"}
-    time.sleep(0.2)
-    assert not log.exists()
+        ) == {"decision": "stop"}
+        with pytest.raises(queue.Empty):
+            requests.get(timeout=0.3)
 
-    # 3. Stop (ERROR) surfaces error instead of stale reply
-    res = subprocess.run(
-        [str(script), "Antigravity"],
-        input=json.dumps(
+        # 5. Stop (ERROR) still notifies even if fullyIdle=false
+        assert run_hook(
             {
                 "hookEventName": "Stop",
                 "terminationReason": "ERROR",
+                "fullyIdle": False,
                 "error": "rate limit exceeded",
                 "cwd": str(project),
                 "transcriptPath": str(transcript),
             }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(res.stdout) == {"decision": "stop"}
-    sent = wait_for_log()
-    assert "message=rate limit exceeded\n—" in sent
+        ) == {"decision": "stop"}
+        sent = requests.get(timeout=3)
+        assert sent["message"].startswith("rate limit exceeded\n—")
 
-    # 4. PreToolUse (ask_question) allows tool and notifies with questions
-    log.unlink()
-    res = subprocess.run(
-        [str(script), "Antigravity"],
-        input=json.dumps(
+        # 6. PreToolUse (ask_question) allows tool and notifies with questions
+        assert run_hook(
             {
                 "hookEventName": "PreToolUse",
                 "cwd": str(project),
@@ -385,12 +431,65 @@ def test_antigravity_pushover_plugin_and_notifier(render, tmp_path):
                     },
                 },
             }
-        ),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(res.stdout) == {"decision": "allow"}
-    sent = wait_for_log()
-    assert "title=demo-repo · Antigravity needs input" in sent
-    assert "message=Deploy to prod?\nRun migrations?\n—" in sent
+        ) == {"decision": "allow"}
+        sent = requests.get(timeout=3)
+        assert sent["title"] == "demo-repo · Antigravity needs input"
+        assert sent["message"].startswith("Deploy to prod?\nRun migrations?\n—")
+
+        # 7. Claude Notification and generic Shell callers
+        subprocess.run(
+            [str(script), "Claude"],
+            input=json.dumps(
+                {
+                    "cwd": str(project),
+                    "hook_event_name": "Notification",
+                    "message": "Allow `rm -rf`?",
+                }
+            ),
+            env=env,
+            text=True,
+            check=True,
+        )
+        sent = requests.get(timeout=3)
+        assert sent["title"] == "demo-repo · Claude needs input"
+        assert sent["message"].startswith("Allow rm -rf?\n—")
+        assert sent["sound"] == "classical"
+
+        subprocess.run(
+            [str(script), "Shell", "cargo build finished"],
+            cwd=project,
+            env=env,
+            check=True,
+        )
+        sent = requests.get(timeout=3)
+        assert sent["title"] == "demo-repo · Shell"
+        assert sent["message"].startswith("cargo build finished\n—")
+        assert "sound" not in sent
+
+        # 8. Encrypted payload matches iv || aes-256-cbc(gzip(text)) || hmac-sha256
+        subprocess.run(
+            [str(enc_script), "Shell", "secret done"],
+            cwd=project,
+            env=env,
+            check=True,
+        )
+        sent = requests.get(timeout=3)
+        assert sent["encrypted"] == "1"
+        raw = base64.b64decode(sent["message"])
+        iv, ciphertext, mac = raw[:16], raw[16:-32], raw[-32:]
+        assert (
+            mac
+            == hmac.new(
+                bytes.fromhex(enc_key), iv + ciphertext, hashlib.sha256
+            ).digest()
+        )
+        decrypted = subprocess.run(
+            ["openssl", "enc", "-d", "-aes-256-cbc", "-K", enc_key, "-iv", iv.hex()],
+            input=ciphertext,
+            capture_output=True,
+            check=True,
+        ).stdout
+        assert gzip.decompress(decrypted).decode().startswith("secret done\n—")
+    finally:
+        server.shutdown()
+        server.server_close()
