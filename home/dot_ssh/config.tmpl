@@ -22,7 +22,14 @@ Host *
     ControlPath ~/.ssh/cm-%C
     ControlPersist 10m
 {{- if stat "/usr/lib/ssh-keychain.dylib" }}
-    # Secure Enclave keys (djust setup-se-ssh): id_ecdsa_sk (Touch ID) is a default identity;
-    # skip Touch ID per host with "IdentityFile ~/.ssh/id_ecdsa_sk_none" + "IdentitiesOnly yes"
     SecurityKeyProvider /usr/lib/ssh-keychain.dylib
+{{- end }}
+{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ecdsa_sk_none") }}
+    # Secure Enclave keys (djust setup-se-ssh): try the no-prompt key first, then Touch ID and the
+    # usual defaults (listing any IdentityFile disables ssh's implicit default list)
+    IdentityFile ~/.ssh/id_ecdsa_sk_none
+    IdentityFile ~/.ssh/id_ecdsa_sk
+    IdentityFile ~/.ssh/id_ed25519
+    IdentityFile ~/.ssh/id_ecdsa
+    IdentityFile ~/.ssh/id_rsa
 {{- end }}
