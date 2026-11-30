@@ -1,90 +1,199 @@
-{{- $curl := lookPath "curl" -}}
-{{- $jq := lookPath "jq" -}}
-{{- $git := lookPath "git" -}}
-{{- $openssl := lookPath "openssl" -}}
-{{- $gzip := lookPath "gzip" -}}
-{{- $xxd := lookPath "xxd" -}}
-{{- $tr := lookPath "tr" -}}
-{{- $awk := lookPath "awk" -}}
-#!{{ lookPath "sh" }}
-agent=$1
-sound={{ index . "pushoverAgentSound" | default "classical" | quote }}
-# Plain-text the markdown reply: drop fences/emphasis/headings, unwrap links, keep line breaks.
-plain() {
-    {{ $jq }} -Rsr 'gsub("\r"; "") | gsub("```[^\n]*\n?"; "") | gsub("\\*\\*|__|`"; "") | gsub("(?<p>^|\n)#+[ \t]*"; .p)
-        | gsub("(?<p>^|\n)[ \t]*[-*+][ \t]+"; "\(.p)• ") | gsub("\\[(?<t>[^\\]]+)\\]\\([^)]*\\)"; "\(.t)")
-        | gsub("\n{3,}"; "\n\n") | sub("^\\s+"; "") | sub("\\s+$"; "")
-        | if length > 900 then (.[:900] | sub("\\s+\\S*$"; "")) + " …" else . end'
-}
-{{ if index . "pushoverEncryptionKey" -}}
-key={{ index . "pushoverEncryptionKey" | quote }}
-encrypt() {
-    iv=$({{ $openssl }} rand -hex 16)
-    ciphertext=$(printf %s "$1" | {{ $gzip }} -9 | {{ $openssl }} enc -aes-256-cbc -K "$key" -iv "$iv" | {{ $xxd }} -p | {{ $tr }} -d '\n')
-    hmac=$(printf %s "$iv$ciphertext" | {{ $xxd }} -r -p | {{ $openssl }} dgst -sha256 -mac HMAC -macopt "hexkey:$key" | {{ $awk }} '{print $NF}')
-    printf %s "$iv$ciphertext$hmac" | {{ $xxd }} -r -p | {{ $openssl }} base64 -A
-}
-{{ end -}}
-send() {
-    repo=$({{ $git }} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
-    repo=${repo%/.git}
-    repo=${repo##*/}
-    branch=$({{ $git }} branch --show-current 2>/dev/null)
-    title="${repo:-${PWD##*/}}${branch:+ ($branch)} · $agent"
-    message="${message:-Finished work}
-— {{ .chezmoi.username }}@{{ .chezmoi.hostname }}"
-{{ if index . "pushoverEncryptionKey" -}}
-    title=$(encrypt "$title")
-    message=$(encrypt "$message")
-{{ end -}}
-    {{ $curl }} -fsS \
-        --form-string 'token={{ .pushoverApiToken }}' \
-        --form-string 'user={{ .pushoverUserKey }}' \
-        --form-string "title=$title" \
-        --form-string "message=$message" \
-        ${sound:+--form-string} ${sound:+"sound=$sound"} \{{ if index . "pushoverEncryptionKey" }}
-        --form-string 'encrypted=1' \{{ end }}
-        https://api.pushover.net/1/messages.json >/dev/null
-}
-case $agent in
-    Claude | Codex)
-        json=${2:-$(cat)}
-        cd "$(printf %s "$json" | {{ $jq }} -r '.cwd // "."')" 2>/dev/null
-        [ "$(printf %s "$json" | {{ $jq }} -r .hook_event_name)" = Notification ] && agent="$agent needs input"
-        message=$(printf %s "$json" | {{ $jq }} -r '.message // .["last-assistant-message"] // .last_assistant_message // "Finished work"' | plain)
-        send
-        ;;
-    Antigravity)
-        json=${2:-$(cat)}
-        event=$(printf %s "$json" | {{ $jq }} -r '.hookEventName // ""')
-        if [ "$event" = PreToolUse ]; then
-            printf '{"decision":"allow"}\n'
-            agent="$agent needs input"
-        else
-            printf '{"decision":"stop"}\n'
-            [ "$(printf %s "$json" | {{ $jq }} -r '.terminationReason // ""')" = USER_CANCELED ] && exit 0
-        fi
-        (
-            cd "$(printf %s "$json" | {{ $jq }} -r '.cwd // .workspacePaths[0] // "."')" 2>/dev/null
-            if [ "$event" = PreToolUse ]; then
-                raw=$(printf %s "$json" | {{ $jq }} -r '[.toolCall.args.questions[]?.question // empty] | join("\n")')
-                fallback="Needs input"
-            else
-                raw=$(printf %s "$json" | {{ $jq }} -r '.error // ""')
-                if [ -z "$raw" ]; then
-                    transcript=$(printf %s "$json" | {{ $jq }} -r '.transcriptPath // ""')
-                    [ -r "$transcript" ] && raw=$({{ $jq }} -rs '(to_entries | map(select(.value.type == "USER_INPUT")) | last | .key // -1) as $u | .[$u + 1:] | map(select(.type == "PLANNER_RESPONSE" and (.content // "") != "")) | last | .content // empty' "$transcript")
-                fi
-                fallback="Finished work"
-            fi
-            message=$(printf %s "${raw:-$fallback}" | plain)
-            [ -n "$message" ] || message=$fallback
-            send
-        ) </dev/null >/dev/null 2>&1 &
-        ;;
-    *)
-        message=${2:-Finished work}
-        sound=
-        send
-        ;;
-esac
+#!{{ lookPath "python3" }}
+import base64
+import gzip
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+GIT = {{ lookPath "git" | toJson }}
+OPENSSL = {{ if index . "pushoverEncryptionKey" }}{{ lookPath "openssl" | toJson }}{{ else }}""{{ end }}
+API_URL = os.environ.get("PUSHOVER_API_URL", "https://api.pushover.net/1/messages.json")
+API_TOKEN = {{ .pushoverApiToken | toJson }}
+USER_KEY = {{ .pushoverUserKey | toJson }}
+ENCRYPTION_KEY: str = {{ index . "pushoverEncryptionKey" | default "" | toJson }}
+SOUND = {{ index . "pushoverAgentSound" | default "classical" | toJson }}
+SIGNATURE = {{ printf "%s@%s" .chezmoi.username .chezmoi.hostname | toJson }}
+
+
+def plain(text: str) -> str:
+    text = text.replace("\r", "")
+    text = re.sub(r"```[^\n]*\n?", "", text)
+    text = re.sub(r"\*\*|__|`", "", text)
+    text = re.sub(r"(?m)^#+[ \t]*", "", text)
+    text = re.sub(r"(?m)^[ \t]*[-*+][ \t]+", "• ", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) > 900:
+        text = re.sub(r"\s+\S*$", "", text[:900]) + " …"
+    return text
+
+
+def encrypt(text: str) -> str:
+    iv = os.urandom(16)
+    compressed = gzip.compress(text.encode(), compresslevel=9)
+    ciphertext = subprocess.run(
+        [OPENSSL, "enc", "-aes-256-cbc", "-K", ENCRYPTION_KEY, "-iv", iv.hex()],
+        input=compressed,
+        capture_output=True,
+        check=True,
+    ).stdout
+    mac = hmac.new(
+        bytes.fromhex(ENCRYPTION_KEY), iv + ciphertext, hashlib.sha256
+    ).digest()
+    return base64.b64encode(iv + ciphertext + mac).decode("ascii")
+
+
+def git(*args: str) -> str:
+    res = subprocess.run([GIT, *args], capture_output=True, text=True, check=False)
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def send(agent: str, message: str, sound: str) -> None:
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    repo = Path(common.removesuffix("/.git")).name if common else Path.cwd().name
+    branch = git("branch", "--show-current")
+    title = f"{repo}{f' ({branch})' if branch else ''} · {agent}"
+    body = f"{message or 'Finished work'}\n— {SIGNATURE}"
+    fields = {"token": API_TOKEN, "user": USER_KEY}
+    if ENCRYPTION_KEY:
+        fields["title"] = encrypt(title)
+        fields["message"] = encrypt(body)
+        fields["encrypted"] = "1"
+    else:
+        fields["title"] = title
+        fields["message"] = body
+    if sound:
+        fields["sound"] = sound
+    req = urllib.request.Request(
+        API_URL,
+        data=urllib.parse.urlencode(fields).encode(),
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15):
+        pass
+
+
+def chdir_safe(path: str) -> None:
+    try:
+        os.chdir(path or ".")
+    except OSError:
+        pass
+
+
+def read_payload() -> dict:
+    raw = sys.argv[2] if len(sys.argv) > 2 else sys.stdin.read()
+    return json.loads(raw) if raw.strip() else {}
+
+
+def read_transcript(path: str) -> list[dict]:
+    if not path:
+        return []
+    steps: list[dict] = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    try:
+                        steps.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass
+    except OSError:
+        return []
+    return steps
+
+
+def detach() -> None:
+    if os.fork() > 0:
+        os._exit(0)
+    os.setsid()
+    devnull = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(devnull, fd)
+    os.close(devnull)
+
+
+def handle_antigravity(agent: str) -> None:
+    payload = read_payload()
+    event = payload.get("hookEventName", "")
+    if event == "PreToolUse":
+        sys.stdout.write('{"decision":"allow"}\n')
+        sys.stdout.flush()
+    else:
+        sys.stdout.write('{"decision":"stop"}\n')
+        sys.stdout.flush()
+        reason = payload.get("terminationReason", "")
+        if reason == "USER_CANCELED":
+            return
+        if payload.get("fullyIdle", True) is False and reason in (
+            "",
+            "NO_TOOL_CALL",
+            "model_stop",
+        ):
+            return
+
+    detach()
+    workspaces = payload.get("workspacePaths") or []
+    chdir_safe(payload.get("cwd") or (workspaces[0] if workspaces else "."))
+
+    if event == "PreToolUse":
+        questions = [
+            q["question"]
+            for q in payload.get("toolCall", {}).get("args", {}).get("questions", [])
+            if isinstance(q, dict) and q.get("question")
+        ]
+        send(
+            f"{agent} needs input",
+            plain("\n".join(questions)) or "Needs input",
+            SOUND,
+        )
+        return
+
+    steps = read_transcript(payload.get("transcriptPath", ""))
+    user_indices = [i for i, s in enumerate(steps) if s.get("type") == "USER_INPUT"]
+    if steps and not user_indices:
+        return
+    if not steps and "lastUserInput" in payload and not payload["lastUserInput"]:
+        return
+
+    raw = payload.get("error") or ""
+    if not raw and user_indices:
+        replies = [
+            s["content"]
+            for s in steps[user_indices[-1] + 1 :]
+            if s.get("type") == "PLANNER_RESPONSE" and s.get("content")
+        ]
+        if replies:
+            raw = replies[-1]
+    send(agent, plain(raw) or "Finished work", SOUND)
+
+
+def main() -> None:
+    agent = sys.argv[1]
+    if agent in ("Claude", "Codex"):
+        payload = read_payload()
+        chdir_safe(payload.get("cwd", "."))
+        if payload.get("hook_event_name") == "Notification":
+            agent = f"{agent} needs input"
+        raw = (
+            payload.get("message")
+            or payload.get("last-assistant-message")
+            or payload.get("last_assistant_message")
+            or "Finished work"
+        )
+        send(agent, plain(raw) or "Finished work", SOUND)
+    elif agent == "Antigravity":
+        handle_antigravity(agent)
+    else:
+        message = sys.argv[2] if len(sys.argv) > 2 else "Finished work"
+        send(agent, message, "")
+
+
+if __name__ == "__main__":
+    main()
