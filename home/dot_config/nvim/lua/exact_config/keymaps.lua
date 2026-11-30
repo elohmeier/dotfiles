@@ -68,3 +68,20 @@ vim.keymap.set("n", "<leader>cy", function()
   vim.fn.setreg("+", filepath)
   vim.notify("Copied file path to clipboard: " .. filepath, vim.log.levels.INFO)
 end, { desc = "Copy File Path to Clipboard", silent = true })
+
+-- Copy selection (or whole buffer) as rendered Markdown rich text
+vim.keymap.set({ "n", "x" }, "<leader>cm", function()
+  local lines = vim.fn.mode() == "n" and vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    or vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = vim.fn.mode() })
+  vim.system({ "mdclip" }, { stdin = table.concat(lines, "\n") }, function(res)
+    vim.schedule(function()
+      vim.notify(
+        res.code == 0 and "Copied rendered Markdown" or res.stderr,
+        res.code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR
+      )
+    end)
+  end)
+  if vim.fn.mode() ~= "n" then
+    vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "n", false)
+  end
+end, { desc = "Copy Rendered Markdown" })

@@ -241,6 +241,7 @@ mkcd 'new project'  # create missing parents and enter the directory
 tempe              # start a Fish subshell in a new temporary directory
 scratch            # open a temporary file using $EDITOR
 cpwd               # copy the current directory using clip
+mdclip notes.md    # copy Markdown as rich text (also: cat notes.md | mdclip)
 url 'https://example.com/path?tag=one&tag=two&empty=#section'
 ocr screenshot.png # macOS: extract image text using Apple Vision
 getsubs 'https://www.youtube.com/watch?v=VIDEO_ID' > transcript.txt
@@ -259,6 +260,10 @@ system's temporary-file cleanup policy.
 `url` prints URL components and decoded query parameters, preserving repeated
 keys and empty values, without making a network request. It is installed through
 the existing uv tools hook in `home/.chezmoiscripts/`.
+
+`mdclip` renders Markdown to HTML and puts it on the clipboard as rich text for
+pasting into web forms or Word; in Neovim, `<leader>cm` does the same for the
+selection or the whole buffer.
 
 `ocr` requires Swift and is installed only on macOS. `getsubs` requires `yt-dlp`,
 prefers official subtitles, and falls back to automatic captions. It prints plain
