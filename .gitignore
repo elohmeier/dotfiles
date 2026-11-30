@@ -4,6 +4,9 @@ melange.rsa
 melange.rsa.pub
 melange-cache/
 
+# Taskwarrior configuration stays local
+/home/*dot_taskrc*
+
 # Grafana tool build artifacts
 tools/**/node_modules/
 tools/**/dist/

@@ -480,8 +480,7 @@ collection disabled, leaving the live task database unchanged.
 Backups stay local; no remote is configured and the script does not push.
 You can later push the JSON repository to a private remote and include
 `snapshots/` in an off-device backup separately.
-The main `~/.taskrc` is already managed here; back up any additional configuration
-includes and custom hooks separately.
+Taskwarrior configuration is local. Edit `~/.taskrc` directly.
 
 On macOS, inspect `~/Library/Logs/taskwarrior-backup.log`. On Linux, use
 `journalctl --user -u taskwarrior-backup.service` or
