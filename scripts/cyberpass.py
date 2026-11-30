@@ -17,7 +17,6 @@ from scripts.cyberark_psm import (
     CACHE_DIR,
     _get_session,
     _load_settings,
-    _resolve_password,
     api_url,
 )
 
@@ -38,10 +37,6 @@ class PassGroup(click.RichGroup):
 
 
 def _api(ctx, path: str, **kw):
-    if "session" not in ctx.obj:
-        ctx.obj["password"] = _resolve_password(
-            ctx.obj["password"], ctx.obj["settings"]
-        )
     resp = _get_session(ctx).request(
         kw.pop("method", "GET"), api_url(ctx.obj["url"], path), **kw
     )
