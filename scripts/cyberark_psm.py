@@ -9,14 +9,18 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import tempfile
+import time
 import webbrowser
+from contextlib import ExitStack
 from pathlib import Path
 
 import questionary
 import requests
 import rich_click as click
+from click.exceptions import Exit
 from pydantic_settings import BaseSettings
 from rich.console import Console
 from rich.table import Table
@@ -27,6 +31,13 @@ CONFIG_DIR = Path.home() / ".config" / "cyberark-psm"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 CACHE_DIR = Path.home() / ".cache" / "cyberark-psm"
 ACCOUNTS_CACHE = CACHE_DIR / "accounts.json"
+LISTINGS_DIR = CACHE_DIR / "listings"
+LISTING_MAX_AGE = 600
+PSMP_OPTIONS = ["-o", "ControlMaster=no", "-o", "ControlPath=none"]
+SSH_ALIAS = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*")
+SFTP_LISTING_ENTRY = re.compile(
+    r"(?P<kind>[-bcdlps])[rwxstST?-]{9}\s+(?:\S+\s+){6}\S+ (?P<name>.+)"
+)
 
 _verbose = False
 
@@ -44,6 +55,8 @@ class Settings(BaseSettings):
     user: str | None = None
     password_cmd: str | None = None
     component: str | None = None
+    transfer_hosts: tuple[str, ...] = ()
+    transfer_password_cmd: str | None = None
 
 
 def _load_settings() -> Settings:
@@ -146,7 +159,9 @@ def _get_session(ctx) -> requests.Session:
                 return session
             log(f"Cached token expired ({resp.status_code})")
 
-        password = ctx.obj.get("password") or click.prompt("Password", hide_input=True)
+        password = _resolve_password(ctx.obj.get("password"), ctx.obj["settings"])
+        if password is None:
+            password = click.prompt("Password", hide_input=True)
         token = _login(url, user, password, insecure)
         _save_token(url, user, token)
         session.headers["Authorization"] = token
@@ -266,8 +281,6 @@ def cli(
     settings = _load_settings()
     url = url or settings.url
     user = user or settings.user or os.environ.get("USER")
-    password = _resolve_password(password, settings)
-
     ctx.obj.update(
         url=url,
         user=user,
@@ -282,6 +295,16 @@ def cli(
 @click.option("--user", "cfg_user", help="Username.")
 @click.option("--password-cmd", help="Shell command to get password.")
 @click.option("--component", help="Default PSM connection component.")
+@click.option(
+    "--transfer-host",
+    "transfer_hosts",
+    multiple=True,
+    help="Set PSMP SSH aliases for file transfers. Repeat for multiple aliases.",
+)
+@click.option(
+    "--transfer-password-cmd",
+    help="Command that supplies the PSMP SSH password. Set to an empty string to use SSH prompts.",
+)
 @click.pass_context
 def config(
     ctx,
@@ -289,9 +312,16 @@ def config(
     cfg_user: str | None,
     password_cmd: str | None,
     component: str | None,
+    transfer_hosts: tuple[str, ...],
+    transfer_password_cmd: str | None,
 ) -> None:
     """Show or update stored configuration."""
-    settings = _load_settings()
+    settings = ctx.obj["settings"]
+    for host in transfer_hosts:
+        if not SSH_ALIAS.fullmatch(host):
+            raise click.BadParameter(
+                f"Invalid SSH alias: {host}", param_hint="--transfer-host"
+            )
     updates = {
         k: v
         for k, v in {
@@ -299,6 +329,8 @@ def config(
             "user": cfg_user,
             "password_cmd": password_cmd,
             "component": component,
+            "transfer_hosts": tuple(dict.fromkeys(transfer_hosts)) or None,
+            "transfer_password_cmd": transfer_password_cmd,
         }.items()
         if v is not None
     }
@@ -312,8 +344,230 @@ def config(
     table.add_column("Key")
     table.add_column("Value")
     for k, v in settings.model_dump().items():
-        table.add_row(k, str(v) if v else "[dim]not set[/dim]")
+        value = ", ".join(v) if isinstance(v, tuple) else v
+        table.add_row(k, value or "[dim]not set[/dim]")
     console.print(table)
+
+
+def _remote_operand(value: str) -> tuple[str, str] | None:
+    host, separator, path = value.partition(":")
+    if separator and "/" not in host:
+        return host, path
+    return None
+
+
+def _transfer_target(ctx: click.Context, target: str) -> tuple[str, str]:
+    host, path = _remote_operand(target) or (target, "")
+    if not SSH_ALIAS.fullmatch(host) or host not in ctx.obj["settings"].transfer_hosts:
+        raise click.UsageError(
+            f"Unknown transfer host {host!r}. Set a PSMP SSH alias with "
+            "cyberark-psm config --transfer-host."
+        )
+    return host, path
+
+
+def _run_file_client(
+    ctx: click.Context, client: str, args: list[str], batch: str | None = None
+) -> str:
+    argv = [client, *PSMP_OPTIONS]
+    password_cmd = ctx.obj["settings"].transfer_password_cmd
+    try:
+        with ExitStack() as stack:
+            env = None
+            if password_cmd:
+                askpass = (
+                    Path(stack.enter_context(tempfile.TemporaryDirectory())) / "askpass"
+                )
+                command = shlex.join(shlex.split(password_cmd))
+                if not command:
+                    raise click.ClickException(
+                        "The transfer password command is empty."
+                    )
+                askpass.write_text(
+                    "#!/bin/sh\n"
+                    'case "${SSH_ASKPASS_PROMPT-}:$1" in\n'
+                    '    :*[Pp]assword:|:*[Pp]assword:" ") ;;\n'
+                    "    *) exit 1 ;;\n"
+                    "esac\n"
+                    'mkdir "$0.used" 2>/dev/null || exit 1\n'
+                    f"password=$({command} </dev/null) || "
+                    '{ echo "Transfer password command failed." >&2; exit 1; }\n'
+                    'password=${password%%"\n"*}\n'
+                    'if [ -z "$password" ]; then\n'
+                    '    echo "Transfer password command returned no password." >&2\n'
+                    "    exit 1\n"
+                    "fi\n"
+                    'printf "%s\\n" "$password"\n'
+                )
+                askpass.chmod(0o700)
+                env = {
+                    **os.environ,
+                    "SSH_ASKPASS": str(askpass),
+                    "SSH_ASKPASS_REQUIRE": "force",
+                }
+                env.pop("SSH_ASKPASS_PROMPT", None)
+                argv.extend(
+                    [
+                        "-o",
+                        "PubkeyAuthentication=no",
+                        "-o",
+                        "NumberOfPasswordPrompts=1",
+                        "-o",
+                        "StrictHostKeyChecking=yes",
+                    ]
+                )
+            result = subprocess.run(
+                [*argv, *args],
+                check=False,
+                input=batch,
+                text=True,
+                stdout=subprocess.PIPE if batch is not None else None,
+                env=env,
+            )
+    except FileNotFoundError as error:
+        raise click.ClickException(f"Command not found: {error.filename}") from None
+    if result.returncode:
+        click.echo(f"{client} failed with exit status {result.returncode}.", err=True)
+        raise Exit(result.returncode)
+    return result.stdout or ""
+
+
+def _listing_file(host: str, directory: str) -> Path:
+    directory = directory.rstrip("/") or "/"
+    key = hashlib.sha256(f"{host}\0{directory}".encode()).hexdigest()
+    return LISTINGS_DIR / key
+
+
+def _download_file(ctx: click.Context, source: str, destination: str) -> bool:
+    target = Path(destination)
+    try:
+        if target.is_dir():
+            name = source.partition(":")[2].rsplit("/", 1)[-1]
+            if name in {"", ".", ".."} or any(char in name for char in r"\*?["):
+                return False
+            target /= name
+        elif destination.endswith("/"):
+            return False
+
+        mode = None
+        if target.exists(follow_symlinks=False):
+            current = target.lstat()
+            if (
+                not stat.S_ISREG(current.st_mode)
+                or current.st_nlink > 1
+                or current.st_uid != os.geteuid()
+                or not os.access(target, os.W_OK)
+            ):
+                return False
+            mode = current.st_mode & 0o777
+
+        with tempfile.TemporaryDirectory(
+            prefix=".cyberark-download-", dir=target.parent
+        ) as staging:
+            downloaded = Path(staging).absolute() / target.name
+            _run_file_client(ctx, "scp", ["--", source, str(downloaded)])
+            size = downloaded.stat().st_size
+            if mode is not None:
+                downloaded.chmod(mode)
+            downloaded.replace(target)
+    except OSError as error:
+        raise click.ClickException(
+            f"Could not save {target}: {error.strerror}."
+        ) from None
+    click.echo(f"Downloaded {target} ({size:,} bytes).", err=True)
+    return True
+
+
+@cli.command()
+@click.option("-r", "--recursive", is_flag=True, help="Copy directories recursively.")
+@click.argument("source")
+@click.argument("destination")
+@click.pass_context
+def cp(ctx, source: str, destination: str, recursive: bool) -> None:
+    """Copy between a local path and HOST:PATH through PSMP."""
+    remote = [value for value in (source, destination) if _remote_operand(value)]
+    if len(remote) != 1:
+        raise click.UsageError("Specify one local path and one remote HOST:PATH.")
+    _transfer_target(ctx, remote[0])
+    if any(ord(char) < 32 for char in remote[0]):
+        raise click.UsageError("Remote paths cannot contain control characters.")
+    if (
+        not recursive
+        and remote[0] == source
+        and _download_file(ctx, source, destination)
+    ):
+        return
+    args = ["-r"] if recursive else []
+    _run_file_client(ctx, "scp", [*args, "--", source, destination])
+
+
+@cli.command()
+@click.argument("target", metavar="HOST[:DIRECTORY]")
+@click.pass_context
+def browse(ctx, target: str) -> None:
+    """Open an interactive SFTP session through PSMP."""
+    host, directory = _transfer_target(ctx, target)
+    remote = f"{host}:{directory.rstrip('/')}/" if directory else host
+    _run_file_client(ctx, "sftp", ["--", remote])
+
+
+@cli.command()
+@click.argument("target", metavar="HOST[:DIRECTORY]")
+@click.pass_context
+def ls(ctx, target: str) -> None:
+    """List a remote directory and refresh its fish completions."""
+    host, directory = _transfer_target(ctx, target)
+    directory = directory or "."
+    if any(ord(char) < 32 for char in directory):
+        raise click.UsageError("Remote paths cannot contain control characters.")
+    escaped = directory.replace("\\", "\\\\").replace('"', '\\"')
+    output = _run_file_client(
+        ctx,
+        "sftp",
+        ["-o", "BatchMode=no", "-b", "-", "--", host],
+        batch=f'@cd "{escaped}"\n@ls -lan\n',
+    )
+    click.echo(output, nl=False)
+    names = []
+    for line in output.splitlines():
+        match = SFTP_LISTING_ENTRY.fullmatch(line)
+        if match is None:
+            click.echo("Unable to cache this SFTP listing for completion.", err=True)
+            return
+        name = match["name"]
+        if name in {".", ".."} or "/" in name or not name.isprintable():
+            continue
+        names.append(f"{name}/" if match["kind"] == "d" else name)
+    LISTINGS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile("w", dir=LISTINGS_DIR, delete=False) as listing:
+        json.dump(names, listing)
+    Path(listing.name).replace(_listing_file(host, directory))
+
+
+@cli.command("_complete", hidden=True)
+@click.option("--copy", is_flag=True)
+@click.argument("token")
+@click.pass_context
+def complete_transfer(ctx, token: str, copy: bool) -> None:
+    hosts = ctx.obj["settings"].transfer_hosts
+    remote = _remote_operand(token)
+    if remote is None:
+        for host in hosts:
+            click.echo(f"{host}:")
+        return
+    host, path = remote
+    if host not in hosts:
+        return
+    directory, separator, _ = path.rpartition("/")
+    prefix = directory + separator
+    listing = _listing_file(host, prefix or ".")
+    try:
+        if time.time() - listing.stat().st_mtime < LISTING_MAX_AGE:
+            for name in json.loads(listing.read_text()):
+                if not copy or not any(char in name for char in r"\*?["):
+                    click.echo(f"{host}:{prefix}{name}")
+    except FileNotFoundError:
+        pass
 
 
 @cli.command()
