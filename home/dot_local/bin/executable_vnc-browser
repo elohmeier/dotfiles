@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# vnc-browser up|status|url|down — X display :99 in a distrobox, shared over noVNC.
+# Drive it from the host: DISPLAY=:99 agent-browser --session vnc --headed open <url>
+# Env: DISPLAY_NUM=99 SCREEN=1440x900x24 PORT=6080 BIND_IP=<tailscale0 IPv4 or 127.0.0.1>
+set -euo pipefail
+
+BOX=vnc-browser
+D="${DISPLAY_NUM:-99}"
+SCREEN="${SCREEN:-1440x900x24}"
+PORT="${PORT:-6080}"
+BIND_IP="${BIND_IP:-$(ip -4 -o addr show tailscale0 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4}')}"
+BIND_IP="${BIND_IP:-127.0.0.1}"
+RUN=/tmp/vnc-browser # distrobox shares /tmp and the PID namespace with the host
+SOCK="$RUN/vnc.sock" # x11vnc listens only here: no TCP port, no clash with GNOME Remote Desktop on 5900
+
+# Health checks run on the host; anchored patterns avoid matching wrapper processes.
+ok_xvfb() { pgrep -f "^Xvfb :$D " >/dev/null; }
+ok_wm() { pgrep -x fluxbox >/dev/null; }
+ok_vnc() { [[ -S $SOCK ]] && pgrep -f "^x11vnc .*$SOCK" >/dev/null; }
+ok_web() { pgrep -f "websockify .*$BIND_IP:$PORT" >/dev/null && ss -Hltn "sport = :$PORT" | grep -qF "$BIND_IP:$PORT"; }
+parts=(xvfb wm vnc web)
+
+start() { # start NAME CMD... — detached inside the box, logging to $RUN/NAME.log
+  local n=$1
+  shift
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  distrobox enter "$BOX" -- bash -c 'n=$1; shift; setsid "$@" >"$n.log" 2>&1 </dev/null &' _ "$RUN/$n" "$@"
+}
+
+up() {
+  mkdir -p "$RUN"
+  if ! distrobox list --no-color | grep -qw "$BOX"; then
+    distrobox create --yes --name "$BOX" --image registry.fedoraproject.org/fedora:44
+    distrobox enter "$BOX" -- sudo dnf install -y -q \
+      xorg-x11-server-Xvfb x11vnc novnc python3-websockify fluxbox wmctrl procps-ng
+  fi
+  # Start only what is missing: restarting Xvfb would kill Chrome and its logins.
+  ok_xvfb || start xvfb Xvfb ":$D" -screen 0 "$SCREEN" -nolisten tcp
+  sleep 0.5
+  ok_wm || start wm env DISPLAY=":$D" fluxbox
+  ok_vnc || {
+    rm -f "$SOCK"
+    start vnc x11vnc -display ":$D" -forever -shared -nopw -rfbport 0 -unixsock "$SOCK"
+  }
+  ok_web || start web websockify --web=/usr/share/novnc --unix-target="$SOCK" "$BIND_IP:$PORT"
+  for _ in {1..20}; do
+    status >/dev/null && break
+    sleep 0.5
+  done
+  status || {
+    tail -n 5 "$RUN"/*.log >&2
+    exit 1
+  }
+  url
+}
+
+status() {
+  local p rc=0
+  for p in "${parts[@]}"; do
+    if "ok_$p"; then echo "$p: up"; else
+      echo "$p: DOWN ($RUN/$p.log)"
+      rc=1
+    fi
+  done
+  return $rc
+}
+
+url() { echo "noVNC: http://$BIND_IP:$PORT/vnc.html?autoconnect=1&resize=scale"; }
+
+down() {
+  agent-browser --session vnc close >/dev/null 2>&1 || true
+  pkill -f "websockify .*$BIND_IP:$PORT" || true
+  pkill -f "^x11vnc .*$SOCK" || true
+  pkill -x fluxbox || true
+  pkill -f "^Xvfb :$D " || true
+}
+
+case "${1:-}" in
+up | status | url | down) "$1" ;;
+*) echo "usage: vnc-browser up|status|url|down" >&2 && exit 2 ;;
+esac
