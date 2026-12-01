@@ -43,7 +43,14 @@ export type Item = {
 	blocks: Block[];
 };
 
-export type Detail = { session: Session; focus: string | null; messages: Item[] };
+export type SearchHighlights = { literal: string[]; indexed: string[] };
+
+export type Detail = {
+	session: Session;
+	focus: string | null;
+	messages: Item[];
+	highlights: SearchHighlights;
+};
 
 export async function get<T>(path: string, params: Record<string, string | null | undefined> = {}) {
 	const query = new URLSearchParams(

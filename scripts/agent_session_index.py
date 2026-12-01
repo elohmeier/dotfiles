@@ -89,6 +89,42 @@ def scoped(
 
 # bm25 column weights for (source, position, title, prompt, reply, tools).
 WEIGHTS = (0, 0, 10, 4, 2, 0.3)
+TEXT_COLUMNS = "title, prompt, reply, tools"
+
+
+def search_parts(query: str) -> dict[str, str]:
+    tokens = [(a, b) for a, b in re.findall(r'"([^"]*)"|(\S+)', query) if a or b]
+    parts: dict[str, str] = {}
+    for i, (quoted, word) in enumerate(tokens):
+        part = '"' + (quoted or word).replace('"', '""') + '"'
+        if quoted:
+            parts[part] = quoted
+        else:
+            if i == len(tokens) - 1 and len(word) >= 2:
+                part += "*"
+            parts.setdefault(part, "")
+    return parts
+
+
+def literal_match(
+    pattern: re.Pattern[str], columns: tuple[str, ...]
+) -> re.Match[str] | None:
+    return next((match for text in columns if (match := pattern.search(text))), None)
+
+
+def literal_snippet(match: re.Match[str], marks: tuple[str, str]) -> str:
+    text = match.string
+    start, end = match.span()
+    before, after = max(0, start - 100), min(len(text), end + 100)
+    return (
+        ("… " if before else "")
+        + text[before:start]
+        + marks[0]
+        + text[start:end]
+        + marks[1]
+        + text[end:after]
+        + (" …" if after < len(text) else "")
+    )
 
 
 def strings(value: object) -> str:
@@ -387,6 +423,25 @@ class Index:
                 session.parent = by_path.get(parents.get(session.ref, ""), "")
         return sorted(sessions, key=lambda s: s.updated, reverse=True)
 
+    def highlight_terms(self, query: str, session: app.Session) -> dict[str, list[str]]:
+        parts = search_parts(query)
+        literal = [term for term in parts.values() if term]
+        expression = " OR ".join(part for part, term in parts.items() if not term)
+        indexed: set[str] = set()
+        if expression:
+            columns = ", ".join(
+                f"highlight(search_fts, {column}, char(2), char(3))"
+                for column in range(2, len(WEIGHTS))
+            )
+            for row in self.db.execute(
+                f"""SELECT {columns} FROM search_fts WHERE search_fts MATCH ?
+                    AND rowid IN (SELECT id FROM documents WHERE source=?)""",
+                (expression, f"{session.store.name}:{session.path}"),
+            ):
+                for text in row:
+                    indexed.update(re.findall(r"\x02([^\x03]+)\x03", text))
+        return {"literal": literal, "indexed": sorted(indexed)}
+
     def search(
         self,
         query: str,
@@ -395,8 +450,7 @@ class Index:
         marks: tuple[str, str] = ("[", "]"),
     ) -> list[app.Record]:
         by_path = {f"{s.store.name}:{s.path}": s for s in sessions}
-        tokens = re.findall(r'"([^"]*)"|(\S+)', query)
-        terms = [a or b for a, b in tokens if a or b]
+        terms = search_parts(query)
         if not terms:
             return [
                 {
@@ -406,42 +460,52 @@ class Index:
                 }
                 for s in sessions[:limit]
             ]
-        parts = list(
-            dict.fromkeys(
-                '"'
-                + t.replace('"', '""')
-                + '"'
-                + (
-                    "*"
-                    if i == len(terms) - 1 and len(t) >= 2 and not tokens[i][0]
-                    else ""
-                )
-                for i, t in enumerate(terms)
-            )
-        )
+        parts: dict[str, re.Pattern[str] | None] = {}
+        for part, quoted in terms.items():
+            if quoted:
+                # FTS supplies candidates, but drops punctuation and stems words.
+                start = r"(?<!\w)" if re.match(r"\w", quoted[0]) else ""
+                end = r"(?!\w)" if re.match(r"\w", quoted[-1]) else ""
+                parts[part] = re.compile(start + re.escape(quoted) + end, re.IGNORECASE)
+            else:
+                parts[part] = None
         # Terms may spread across a session; same-message and nearby hits rank higher.
-        queries = {p: 1.0 for p in parts}
+        queries: dict[str, tuple[float, tuple[re.Pattern[str], ...]]] = {
+            part: (1.0, (pattern,) if pattern else ())
+            for part, pattern in parts.items()
+        }
         if len(parts) > 1:
-            queries[" AND ".join(parts)] = 2.0
-            queries[f"NEAR({' '.join(parts)}, 8)"] = 4.0
+            literals = tuple(pattern for pattern in parts.values() if pattern)
+            queries[" AND ".join(parts)] = (2.0, literals)
+            queries[f"NEAR({' '.join(parts)}, 8)"] = (4.0, literals)
         scores: dict[str, float] = defaultdict(float)
         covered: dict[str, int] = defaultdict(int)
-        best: dict[str, tuple[float, float, str, int]] = {}
-        for expression, weight in queries.items():
-            hits: dict[str, list[tuple[float, int]]] = defaultdict(list)
+        best: dict[str, tuple[bool, float, float, str, int]] = {}
+        exact_snippets: dict[str, tuple[int, str]] = {}
+        for expression, (weight, literals) in queries.items():
+            hits: dict[str, int] = defaultdict(int)
+            top_scores: dict[str, float] = defaultdict(float)
+            columns = f", position, {TEXT_COLUMNS}" if literals else ""
             for row in self.db.execute(
-                f"SELECT source, rowid, -bm25(search_fts, {', '.join(map(str, WEIGHTS))}) FROM search_fts WHERE search_fts MATCH ?",
+                f"SELECT source, rowid, -bm25(search_fts, {', '.join(map(str, WEIGHTS))}){columns} FROM search_fts WHERE search_fts MATCH ?",
                 (expression,),
             ):
-                if row[0] in by_path:
-                    hits[row[0]].append((row[2], row[1]))
-            for source, rows in hits.items():
-                score, rowid = max(rows)
-                scores[source] += weight * (score + math.log1p(len(rows)))
+                source, rowid, score = row[:3]
+                if source not in by_path:
+                    continue
+                matches = [literal_match(pattern, row[4:]) for pattern in literals]
+                if not all(matches):
+                    continue
+                hits[source] += 1
+                top_scores[source] = max(top_scores[source], score)
+                candidate = (bool(literals), weight, score, expression, rowid)
+                if candidate > best.get(source, (False, 0, 0, "", 0)):
+                    best[source] = candidate
+                    if matches and (match := matches[0]):
+                        exact_snippets[source] = (row[3], literal_snippet(match, marks))
+            for source, count in hits.items():
+                scores[source] += weight * (top_scores[source] + math.log1p(count))
                 covered[source] += expression in parts
-                best[source] = max(
-                    best.get(source, (0, 0, "", 0)), (weight, score, expression, rowid)
-                )
         now = time.time()
         ranked = sorted(
             (s for s in scores if covered[s] == len(parts)),
@@ -451,16 +515,19 @@ class Index:
         result = []
         for source in ranked[:limit]:
             session = by_path[source]
-            _, _, expression, rowid = best[source]
-            row = self.db.execute(
-                "SELECT position, snippet(search_fts, -1, ?, ?, ' … ', 28) AS snippet FROM search_fts WHERE search_fts MATCH ? AND rowid=?",
-                (*marks, expression, rowid),
-            ).fetchone()
+            if source in exact_snippets:
+                position, snippet = exact_snippets[source]
+            else:
+                _, _, _, expression, rowid = best[source]
+                position, snippet = self.db.execute(
+                    "SELECT position, snippet(search_fts, -1, ?, ?, ' … ', 28) FROM search_fts WHERE search_fts MATCH ? AND rowid=?",
+                    (*marks, expression, rowid),
+                ).fetchone()
             result.append(
                 {
                     **session.data(),
-                    "match_line": row["position"] if row["position"] >= 0 else None,
-                    "snippet": row["snippet"] or session.title,
+                    "match_line": position if position >= 0 else None,
+                    "snippet": snippet or session.title,
                 }
             )
         return result

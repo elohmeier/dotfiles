@@ -127,3 +127,72 @@
 		@apply font-sans;
 	}
 }
+
+@layer components {
+	.search-highlight {
+		@apply rounded-sm bg-yellow-200 px-0.5 text-yellow-950 dark:bg-yellow-800 dark:text-yellow-50;
+		box-decoration-break: clone;
+	}
+
+	.transcript-markdown {
+		overflow-wrap: anywhere;
+	}
+
+	.transcript-markdown :where(p, ul, ol, blockquote, pre, .markdown-table) {
+		@apply mb-3;
+	}
+
+	.transcript-markdown :where(h1, h2, h3, h4, h5, h6) {
+		@apply mt-4 mb-2 font-semibold leading-snug;
+	}
+
+	.transcript-markdown h1 { @apply text-xl; }
+	.transcript-markdown h2 { @apply text-lg; }
+	.transcript-markdown h3 { @apply text-base; }
+	.transcript-markdown ul { @apply list-disc pl-5; }
+	.transcript-markdown ol { @apply list-decimal pl-5; }
+	.transcript-markdown li + li { @apply mt-1; }
+	.transcript-markdown hr { @apply my-4; }
+
+	.transcript-markdown > :first-child { @apply mt-0; }
+	.transcript-markdown > :last-child,
+	.transcript-markdown :where(li, blockquote) > :last-child {
+		@apply mb-0;
+	}
+
+	.transcript-markdown blockquote {
+		@apply border-l-2 border-current/25 pl-3 text-muted-foreground;
+	}
+
+	[data-slot=bubble-content] .transcript-markdown blockquote {
+		@apply text-primary-foreground/80;
+	}
+
+	.transcript-markdown a {
+		@apply underline decoration-current/50 underline-offset-2 hover:decoration-current;
+	}
+
+	.transcript-markdown :not(pre) > code {
+		@apply rounded border border-current/15 bg-current/10 px-1 py-0.5 font-mono text-[0.875em];
+	}
+
+	.transcript-markdown pre {
+		@apply overflow-x-auto rounded-lg border border-current/15 bg-current/5 p-3 font-mono text-xs;
+		overflow-wrap: normal;
+	}
+
+	.transcript-markdown .markdown-table {
+		@apply overflow-x-auto rounded-lg border border-current/15;
+	}
+
+	.transcript-markdown table {
+		@apply w-full;
+	}
+
+	.transcript-markdown :where(th, td) {
+		@apply px-3 py-1.5 text-left align-top;
+	}
+
+	.transcript-markdown th { @apply bg-current/5 font-medium; }
+	.transcript-markdown td { @apply border-t border-current/15; }
+}

@@ -5,6 +5,7 @@
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import { onMount } from 'svelte';
+	import SearchText from '#lib/components/search-text.svelte';
 	import * as Bubble from '#lib/components/ui/bubble/index.js';
 	import * as CodeBlock from '#lib/components/ui/code-block/index.js';
 	import * as Marker from '#lib/components/ui/marker/index.js';
@@ -12,8 +13,14 @@
 	import * as MessageScroller from '#lib/components/ui/message-scroller/index.js';
 	import * as Trace from '#lib/components/ui/trace/index.js';
 	import type { Block, Item } from '#lib/api.js';
+	import { renderMarkdown } from '#lib/markdown.js';
 
-	let { messages, focus }: { messages: Item[]; focus: string | null } = $props();
+	let {
+		messages,
+		focus,
+		pattern
+	}: { messages: Item[]; focus: string | null; pattern: RegExp | null } = $props();
+	let root = $state<HTMLDivElement | null>(null);
 
 	type Tool = Extract<Block, { type: 'tool' }>;
 	type Segment = { tools: Tool[] } | { block: Exclude<Block, Tool> };
@@ -59,44 +66,63 @@
 		return [...names].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(' · ');
 	}
 
+	const matchesTool = (tool: Tool) => pattern?.test(tool.name) || pattern?.test(tool.input);
+
 	const time = (timestamp: string) =>
 		timestamp ? new Date(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
 	const scroller = MessageScroller.useMessageScroller();
 	onMount(() => {
-		if (focus) scroller.scrollToMessage(focus);
+		if (!focus) return;
+		scroller.scrollToMessage(focus);
+		const frame = requestAnimationFrame(() => {
+			root
+				?.querySelector(`[data-message-id="${focus}"] mark.search-highlight`)
+				?.scrollIntoView({ block: 'center', inline: 'nearest' });
+		});
+		return () => cancelAnimationFrame(frame);
 	});
 </script>
 
-{#snippet tool(tool: Tool)}
-	<Trace.Collapsible>
+{#snippet markdown(text: string)}
+	<div class="transcript-markdown text-sm leading-relaxed">
+		{@html renderMarkdown(text, pattern)}
+	</div>
+{/snippet}
+
+{#snippet toolCode(text: string, error = false)}
+	<CodeBlock.Root size="sm" variant={error ? 'destructive' : 'default'}>
+		<CodeBlock.Content wrap class="max-h-64">
+			<span class="min-w-0"><SearchText {text} {pattern} /></span>
+		</CodeBlock.Content>
+	</CodeBlock.Root>
+{/snippet}
+
+{#snippet tool(tool: Tool, focused: boolean)}
+	<Trace.Collapsible open={focused && !!matchesTool(tool)}>
 		<Trace.CollapsibleTrigger>
 			<Trace.Line status={tool.error ? 'error' : undefined}>
 				<Trace.Icon>
 					{#if tool.error}<CircleAlertIcon />{:else}<CircleCheckIcon />{/if}
 				</Trace.Icon>
 				<Trace.Title class="truncate">
-					<span class="font-medium">{tool.name}</span>
-					<span class="font-mono text-xs">{summary(tool)}</span>
+					<span class="font-medium"><SearchText text={tool.name} {pattern} /></span>
+					<span class="font-mono text-xs"><SearchText text={summary(tool)} {pattern} /></span>
 				</Trace.Title>
 			</Trace.Line>
 		</Trace.CollapsibleTrigger>
 		<Trace.CollapsibleContent class="flex flex-col gap-2">
 			{#if tool.input}
-				<CodeBlock.Root size="sm">
-					<CodeBlock.Content wrap class="max-h-64" code={tool.input} />
-				</CodeBlock.Root>
+				{@render toolCode(tool.input)}
 			{/if}
 			{#if tool.output}
-				<CodeBlock.Root size="sm" variant={tool.error ? 'destructive' : 'default'}>
-					<CodeBlock.Content wrap class="max-h-64" code={tool.output} />
-				</CodeBlock.Root>
+				{@render toolCode(tool.output, tool.error)}
 			{/if}
 		</Trace.CollapsibleContent>
 	</Trace.Collapsible>
 {/snippet}
 
-<MessageScroller.Root class="flex-1">
+<MessageScroller.Root bind:ref={root} class="flex-1">
 	<MessageScroller.Viewport>
 		<MessageScroller.Content class="mx-auto w-full max-w-3xl gap-6 px-6 py-8">
 			{#each messages as item (item.id)}
@@ -106,20 +132,20 @@
 							<Message.Content>
 								{#each item.blocks as block, index (index)}
 									{#if block.type === 'summary'}
-										<Trace.Collapsible>
+										<Trace.Collapsible open={item.id === focus && !!pattern?.test(block.text)}>
 											<Trace.CollapsibleTrigger>
 												<Trace.Line>
 													<Trace.Icon><ScrollTextIcon /></Trace.Icon>
 													<Trace.Title>Context summary</Trace.Title>
 												</Trace.Line>
 											</Trace.CollapsibleTrigger>
-											<Trace.CollapsibleContent class="text-sm whitespace-pre-wrap">
-												{block.text}
+											<Trace.CollapsibleContent>
+												{@render markdown(block.text)}
 											</Trace.CollapsibleContent>
 										</Trace.Collapsible>
 									{:else if block.type === 'text'}
 										<Bubble.Root>
-											<Bubble.Content class="whitespace-pre-wrap">{block.text}</Bubble.Content>
+											<Bubble.Content>{@render markdown(block.text)}</Bubble.Content>
 										</Bubble.Root>
 									{:else if block.type === 'image'}
 										<Marker.Root>
@@ -137,21 +163,23 @@
 								{#each segments(item.blocks) as segment, index (index)}
 									{#if 'tools' in segment}
 										{#if segment.tools.length === 1}
-											<Trace.Root>{@render tool(segment.tools[0])}</Trace.Root>
+											<Trace.Root>{@render tool(segment.tools[0], item.id === focus)}</Trace.Root>
 										{:else}
-											<Trace.Collapsible>
+											<Trace.Collapsible open={item.id === focus && segment.tools.some(matchesTool)}>
 												<Trace.CollapsibleTrigger>
 													<Trace.Line
 														status={segment.tools.some((tool) => tool.error) ? 'error' : undefined}
 													>
 														<Trace.Icon><WrenchIcon /></Trace.Icon>
-														<Trace.Title class="truncate">{counts(segment.tools)}</Trace.Title>
+														<Trace.Title class="truncate">
+															<SearchText text={counts(segment.tools)} {pattern} />
+														</Trace.Title>
 													</Trace.Line>
 												</Trace.CollapsibleTrigger>
 												<Trace.CollapsibleContent>
 													<Trace.Root>
 														{#each segment.tools as entry, index (index)}
-															{@render tool(entry)}
+															{@render tool(entry, item.id === focus)}
 														{/each}
 													</Trace.Root>
 												</Trace.CollapsibleContent>
@@ -163,7 +191,7 @@
 											<Marker.Content>Image</Marker.Content>
 										</Marker.Root>
 									{:else}
-										<div class="text-sm leading-relaxed whitespace-pre-wrap">{segment.block.text}</div>
+										{@render markdown(segment.block.text)}
 									{/if}
 								{/each}
 								<Message.Footer>{time(item.timestamp)}</Message.Footer>

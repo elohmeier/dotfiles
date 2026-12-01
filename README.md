@@ -311,8 +311,9 @@ first prompt, latest reply and matching message. Enter opens the resume, preview
 fork and copy actions. In the picker, Ctrl-D selects the current directory,
 Ctrl-G the repository (including worktrees), Ctrl-B the recorded branch and
 Ctrl-A all sessions. Queries support `agent:pi`, `store:codex:sandbox`,
-`b:feature` and `m:opus` filters, words and quoted phrases; the final unquoted
-word also matches prefixes.
+`b:feature` and `m:opus` filters, words and quoted phrases. Quoted phrases match
+literal text, including punctuation, and ignore case. The final unquoted word
+also matches prefixes.
 
 ```sh
 agent-session
@@ -394,8 +395,9 @@ session references. The CLI is installed by
 `agent-session serve` opens a web explorer on `http://127.0.0.1:8065`. Pick up
 shows the latest session of every workspace (repository, including worktrees,
 or directory). Workspace and search views list sessions with forks under their
-parent; a session shows its transcript with tool calls folded, opened at the
-last exchange or at the search match, and its resume command. `/` focuses
+parent. A session shows its Markdown transcript and resume command. Search
+results open at the matching exchange and highlight matches in the transcript.
+Tool calls are folded until opened or selected by a search match. `/` focuses
 search, `j`/`k` move through the list and `y` copies the command. The UI is a
 SvelteKit/shadcn-svelte app in `tools/agent-session-ui`; the install script
 builds it into `scripts/agent_session_ui/` before installing the CLI. For UI

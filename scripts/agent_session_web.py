@@ -182,10 +182,16 @@ def create() -> Flask:
         focus = next(
             (i["id"] for i in items if line is not None and i["line_end"] >= line), None
         )
+        highlights: dict[str, list[str]] = {"literal": [], "indexed": []}
+        if query := request.args.get("q", ""):
+            _, text = scoped([session], "all", query=query)
+            with Index() as index:
+                highlights = index.highlight_terms(text, session)
         return {
             "session": row(session),
             "focus": focus,
             "messages": items,
+            "highlights": highlights,
         }
 
     @web.get("/")

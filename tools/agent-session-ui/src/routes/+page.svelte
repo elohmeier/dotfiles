@@ -19,8 +19,10 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import SearchText from '#lib/components/search-text.svelte';
 	import Transcript from '#lib/components/transcript.svelte';
 	import { ago, day, get, home, type Detail, type Session, type Workspace } from '#lib/api.js';
+	import { searchPattern } from '#lib/search-highlight.js';
 
 	const params = $derived(page.url.searchParams);
 	const workspace = $derived(params.get('w'));
@@ -43,6 +45,7 @@
 		workspaces.filter((w) => !filter || w.key.toLowerCase().includes(filter.toLowerCase()))
 	);
 	const refs = $derived(new Set(sessions?.map((s) => s.ref)));
+	const pattern = $derived(searchPattern(detail?.highlights));
 
 	function nav(changes: Record<string, string | null>, replace = false) {
 		const url = new URL(page.url.href);
@@ -74,11 +77,11 @@
 	});
 
 	$effect(() => {
-		const args = { ref: selected, line };
+		const args = { ref: selected, line, q: query };
 		detail = null;
 		if (!selected) return;
 		get<Detail>('session', args).then((value) => {
-			if (args.ref === selected) detail = value;
+			if (args.ref === selected && args.line === line && args.q === query) detail = value;
 		});
 	});
 
@@ -288,7 +291,7 @@
 									<span class="line-clamp-3 text-xs text-muted-foreground">
 										{#each session.snippet.split(/(\x02[^\x03]*\x03)/) as part, index (index)}
 											{#if part.startsWith('\x02')}
-												<mark class="rounded-sm bg-yellow-200 px-0.5 text-foreground dark:bg-yellow-500/30">{part.slice(1, -1)}</mark>
+											<mark class="search-highlight">{part.slice(1, -1)}</mark>
 											{:else}{part}{/if}
 										{/each}
 									</span>
@@ -303,7 +306,9 @@
 						{@const s = detail.session}
 						<div class="flex shrink-0 flex-col gap-2 border-b px-6 py-3">
 							<div class="flex items-start gap-3">
-								<h2 class="line-clamp-2 flex-1 font-semibold">{s.title || 'Untitled'}</h2>
+								<h2 class="line-clamp-2 flex-1 font-semibold">
+									<SearchText text={s.title || 'Untitled'} {pattern} />
+								</h2>
 								{#if s.model}<Badge variant="secondary">{s.model}</Badge>{/if}
 							</div>
 							{@render meta(s)}
@@ -330,7 +335,7 @@
 						</div>
 						{#key s.ref}
 							<MessageScroller.Provider defaultScrollPosition={detail.focus ? 'start' : 'last-anchor'}>
-								<Transcript messages={detail.messages} focus={detail.focus} />
+								<Transcript messages={detail.messages} focus={detail.focus} {pattern} />
 							</MessageScroller.Provider>
 						{/key}
 					{:else if selected}
