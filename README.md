@@ -218,6 +218,13 @@ uvx --from git+https://github.com/elohmeier/dotfiles httpserve
 pipx run --spec git+https://github.com/elohmeier/dotfiles httpserve
 ```
 
+Run `gpr` to fast-forward the Git worktree containing your current directory
+and any worktrees below it. Each checked-out branch uses its configured
+upstream, including branches in initialized submodules. Repositories with
+tracked changes, diverged branches, detached HEADs, or missing upstreams are
+skipped. Git refuses updates that would overwrite untracked or ignored files,
+and `gpr` continues with the remaining repositories.
+
 On Linux, `mount-media` and `umount-media` manage SD cards, USB drives, and
 optical discs through UDisks, with authorization in the terminal:
 
