@@ -99,6 +99,56 @@ def test_search_sorts_by_recency(client, monkeypatch):
     assert refs(sort="recent", limit=1) == [newer.ref]
 
 
+def test_quoted_search_matches_and_highlights_literal_text(client):
+    http, _, cwd = client
+    store = app.stores()[0]
+    wanted = app.write_claude(
+        store,
+        cwd,
+        "Exact",
+        [
+            app.message(
+                "user",
+                "debeka elasticsearch " + "padding " * 35 + "Debeka-ElasticSearch",
+            ),
+            app.message("assistant", "Deployment complete."),
+        ],
+    )
+    for similar in (
+        "debeka elasticsearch",
+        "debeka/elasticsearch",
+        "debeka-elasticsearches",
+    ):
+        app.write_claude(
+            store, cwd, "Similar", [app.message("user", f"Deployment for {similar}")]
+        )
+
+    def search(query):
+        return http.get("/api/sessions", query_string={"q": query}).json
+
+    [match] = search('"debeka-elasticsearch"')
+    assert match["ref"] == wanted.ref
+    assert "\x02Debeka-ElasticSearch\x03" in match["snippet"]
+    assert match["match_line"] is not None
+    assert [
+        r["ref"] for r in search('deployment "debeka-elasticsearch" agent:claude')
+    ] == [wanted.ref]
+    assert len(search("debeka-elasticsearch")) == 4
+    detail = http.get(
+        "/api/session",
+        query_string={
+            "ref": wanted.ref,
+            "line": match["match_line"],
+            "q": '"debeka-elasticsearch" depl agent:claude',
+        },
+    ).json
+    assert detail["focus"] == detail["messages"][0]["id"]
+    assert detail["highlights"] == {
+        "literal": ["debeka-elasticsearch"],
+        "indexed": ["Deployment"],
+    }
+
+
 def test_agy_session_web_transcript_and_filter(tmp_path, monkeypatch):
     import sqlite3
 
