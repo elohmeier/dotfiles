@@ -616,7 +616,7 @@ Run this again after editing skills or pulling updates; installed skills are cop
 
 The Python Grafana utilities are installed by chezmoi; build the Go/Node ones with `djust install-grafana-tools`. See [Grafana tools](docs/grafana-tools.md) for commands, validation, and stable-release updates.
 
-Renovate updates Python, npm, Go, Docker images, pre-commit hooks, dprint plugins,
+Renovate updates Python, npm, Go, Docker images, dprint plugins,
 the container's agent CLIs, mise, uv, Python standalone builds, and tunneldigger's
 pinned upstream commit. Updates,
 including major versions and weekly lockfile maintenance, automatically

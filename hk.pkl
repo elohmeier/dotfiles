@@ -1,0 +1,67 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+fail_fast = false
+
+local linters = new Mapping<String, Step | Group> {
+  ["trailing-whitespace"] = Builtins.trailing_whitespace
+  ["hk-validate"] = Builtins.hk_validate
+  ["ruff"] = (Builtins.ruff) {
+    prefix = List("uv", "run", "--locked")
+    exclude = "**/*.tmpl"
+    check_diff = null
+    check_after_diff = false
+  }
+  ["ruff-format"] = (Builtins.ruff_format) {
+    prefix = List("uv", "run", "--locked")
+    exclude = "**/*.tmpl"
+    depends = "ruff"
+  }
+  ["dprint"] = (Builtins.dprint) {
+    glob = List("**/*.json", "**/*.md", "**/*.toml", "**/*.yaml", "**/*.yml")
+  }
+  ["stylua"] = (Builtins.stylua) {
+    glob = "home/dot_config/nvim/**/*.lua"
+  }
+  ["shfmt"] = (Builtins.shfmt) {
+    match_any = null
+    glob = "home/.chezmoiscripts/**"
+    exclude = "**/*.tmpl"
+    types = List("sh", "bash")
+  }
+  ["shellcheck"] = (Builtins.shellcheck) {
+    match_any = null
+    glob = List("home/.chezmoiscripts/**", "scripts/**", "home/dot_local/bin/**")
+    exclude = "**/*.tmpl"
+    types = List("sh", "bash")
+  }
+}
+
+local ty = (Builtins.ty) {
+  glob = "scripts/**/*.py"
+  check = "uv run --locked ty check scripts"
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = linters
+  }
+  ["pre-push"] {
+    steps {
+      ...linters
+      ["ty"] = ty
+    }
+  }
+  ["check"] {
+    steps {
+      ...linters
+      ["ty"] = ty
+    }
+  }
+  ["fix"] {
+    fix = true
+    steps = linters
+  }
+}

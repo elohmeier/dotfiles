@@ -64,6 +64,26 @@ program = "gpg"
 [help]
 autocorrect = "prompt"
 
+[hook "no-claude-coauthor"]
+event = commit-msg
+command = "sh -c '! grep -qiE \"^[[:space:]]*co-authored-by:.*(claude|anthropic)\" \"$1\" || { echo \"error: commit message contains Claude Co-Authored-By trailer\" >&2; exit 1; }' _"
+{{- with lookPath "hk" }}
+{{- $cmd := . }}
+{{- with lookPath "mise" }}
+{{- if contains "/mise/shims/" $cmd }}
+{{- $cmd = printf "PATH=\"$PATH\":%s %s x hk -- hk" (dir .) . }}
+{{- else }}
+{{- $cmd = printf "PATH=\"$PATH\":%s %s x -- %s" (dir .) . $cmd }}
+{{- end }}
+{{- end }}
+{{- range list "commit-msg" "pre-commit" "pre-push" "prepare-commit-msg" }}
+
+[hook "hk-{{ . }}"]
+event = {{ . }}
+command = {{ printf "test \"${HK:-1}\" = \"0\" || %s run %s --from-hook%s" $cmd . (ternary " --staged" "" (eq . "pre-commit")) | quote }}
+{{- end }}
+{{- end }}
+
 [init]
 defaultBranch = "main"
 

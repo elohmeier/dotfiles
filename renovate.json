@@ -2,7 +2,6 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":enablePreCommit",
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests",
     "customManagers:githubActionsVersions"
