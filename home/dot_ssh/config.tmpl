@@ -27,9 +27,9 @@ Host *
 {{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ecdsa_sk_none") }}
     # Secure Enclave keys (djust setup-se-ssh): try the no-prompt key first, then Touch ID and the
     # usual defaults (listing any IdentityFile disables ssh's implicit default list)
-    IdentityFile ~/.ssh/id_ecdsa_sk_none
-    IdentityFile ~/.ssh/id_ecdsa_sk
-    IdentityFile ~/.ssh/id_ed25519
-    IdentityFile ~/.ssh/id_ecdsa
-    IdentityFile ~/.ssh/id_rsa
+{{- range list "id_ecdsa_sk_none" "id_ecdsa_sk" "id_ed25519" "id_ecdsa" "id_rsa" }}
+{{-   if stat (joinPath $.chezmoi.homeDir ".ssh" .) }}
+    IdentityFile ~/.ssh/{{ . }}
+{{-   end }}
+{{- end }}
 {{- end }}
