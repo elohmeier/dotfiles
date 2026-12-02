@@ -88,6 +88,8 @@ def request(
     params: list[tuple[str, str]] | None = None,
     *,
     accept: str = "application/json",
+    method: str = "GET",
+    body: dict | None = None,
 ) -> httpx.Response:
     headers = {"Authorization": f"Bearer {token(config)}", "Accept": accept}
     extensions = None
@@ -103,11 +105,15 @@ def request(
             verify=config.verify,
             timeout=config.timeout,
         ) as client:
-            response = client.get(path, extensions=extensions)
+            response = client.request(method, path, json=body, extensions=extensions)
     except (httpx.HTTPError, OSError, subprocess.SubprocessError) as error:
         raise click.ClickException(str(error)) from error
     if not 200 <= response.status_code < 300:
-        raise click.ClickException(f"HTTP {response.status_code}: request failed")
+        try:
+            detail = response.json()["errors"][0]["message"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            detail = "request failed"
+        raise click.ClickException(f"HTTP {response.status_code}: {detail}")
     return response
 
 

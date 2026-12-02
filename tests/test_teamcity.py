@@ -34,7 +34,7 @@ def invoke(*args: str):
 
 def test_transport_uses_generic_url_and_optional_host_override():
     client = MagicMock()
-    client.__enter__.return_value.get.return_value = response()
+    client.__enter__.return_value.request.return_value = response()
     config = teamcity.Config(
         "https://127.0.0.1:9989", "ci.example.test", None, False, 30
     )
@@ -47,7 +47,7 @@ def test_transport_uses_generic_url_and_optional_host_override():
         }
     assert factory.call_args.kwargs["base_url"] == "https://127.0.0.1:9989"
     assert factory.call_args.kwargs["headers"]["Host"] == "ci.example.test"
-    assert client.__enter__.return_value.get.call_args.kwargs["extensions"] == {
+    assert client.__enter__.return_value.request.call_args.kwargs["extensions"] == {
         "sni_hostname": "ci.example.test"
     }
 
