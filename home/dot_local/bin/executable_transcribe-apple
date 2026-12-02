@@ -1,0 +1,52 @@
+#!/usr/bin/env swift
+import AVFoundation
+import Foundation
+import Speech
+
+var args = Array(CommandLine.arguments.dropFirst())
+var locale = Locale.current
+var timestamps = false
+if let i = args.firstIndex(where: { $0 == "-l" || $0 == "--locale" }), i + 1 < args.count {
+    locale = Locale(identifier: args[i + 1])
+    args.removeSubrange(i...i + 1)
+}
+if let i = args.firstIndex(where: { $0 == "-t" || $0 == "--timestamps" }) {
+    timestamps = true
+    args.remove(at: i)
+}
+if args.count != 1 || args[0] == "--help" {
+    fputs("Usage: transcribe-apple [-l LOCALE] [-t] AUDIOFILE\n  -l, --locale      e.g. de-DE, en-US (default: system locale)\n  -t, --timestamps  prefix segments with [hh:mm:ss]\n", stderr)
+    exit(args.first == "--help" ? 0 : 2)
+}
+
+guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+    fputs("transcribe-apple: unsupported locale \(locale.identifier)\n", stderr)
+    exit(1)
+}
+let transcriber = SpeechTranscriber(
+    locale: supported, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+    fputs("transcribe-apple: downloading \(supported.identifier) model…\n", stderr)
+    try await request.downloadAndInstall()
+}
+
+let analyzer = SpeechAnalyzer(modules: [transcriber])
+let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[0]))
+let printer = Task {
+    for try await result in transcriber.results {
+        let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { continue }
+        if timestamps {
+            let s = Int(result.range.start.seconds)
+            print(String(format: "[%02d:%02d:%02d] ", s / 3600, s / 60 % 60, s % 60), terminator: "")
+        }
+        print(text)
+        fflush(stdout)
+    }
+}
+if let last = try await analyzer.analyzeSequence(from: file) {
+    try await analyzer.finalizeAndFinish(through: last)
+} else {
+    await analyzer.cancelAndFinishNow()
+}
+try await printer.value

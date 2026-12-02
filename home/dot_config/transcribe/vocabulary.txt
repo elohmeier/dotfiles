@@ -1,0 +1,6 @@
+# Terms boosted by `transcribe` (Parakeet beam search), one per line.
+DORA
+ISO-Zertifizierung
+Erstzertifizierung
+Regelwerk
+NIS2

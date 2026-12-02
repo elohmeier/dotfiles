@@ -1,0 +1,118 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.13,<3.14"
+# dependencies = ["rich-click", "parakeet-mlx", "senko"]
+# ///
+"""Transcribe a recording locally with Parakeet and label speakers with senko."""
+
+import subprocess
+from collections import defaultdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import rich_click as click
+
+VOCABULARY = Path.home() / ".config/transcribe/vocabulary.txt"
+
+
+def stamp(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+@click.command()
+@click.argument("audio", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--model", default="mlx-community/parakeet-tdt-0.6b-v3", show_default=True
+)
+@click.option(
+    "--speakers/--no-speakers", default=True, help="Label speakers with senko."
+)
+@click.option(
+    "--vocabulary",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=VOCABULARY,
+    show_default=True,
+    help="Terms to boost, one per line ('#' comments).",
+)
+@click.option(
+    "--boost", default=3.0, show_default=True, help="Log-prob boost per term."
+)
+def main(
+    audio: Path, model: str, speakers: bool, vocabulary: Path, boost: float
+) -> None:
+    """Transcribe AUDIO (any ffmpeg-readable format; 25 European languages, auto-detected)."""
+    from parakeet_mlx import Beam, DecodingConfig, from_pretrained
+    from parakeet_mlx import boost as b
+
+    parakeet = from_pretrained(model)
+    terms = [
+        t
+        for line in (vocabulary.read_text().splitlines() if vocabulary.exists() else [])
+        if (t := line.split("#")[0].strip())
+    ]
+    beam = (
+        Beam(booster=b.lift(b.words(dict.fromkeys(terms, boost)), parakeet.vocabulary))
+        if terms
+        else Beam()
+    )
+    with TemporaryDirectory(prefix="transcribe-") as tmp:
+        wav = Path(tmp) / "audio.wav"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-i",
+                audio,
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                wav,
+            ],
+            check=True,
+        )
+        sentences = parakeet.transcribe(
+            wav,
+            chunk_duration=120,
+            decoding_config=DecodingConfig(decoding=beam),
+        ).sentences
+        turns = []
+        if speakers:
+            import senko
+
+            segments = senko.Diarizer(device="auto", warmup=False, quiet=True).diarize(
+                str(wav), generate_colors=False
+            )["merged_segments"]
+            names: dict[str, str] = {}
+            for s in sentences:
+                overlap: dict[str, float] = defaultdict(float)
+                for seg in segments:
+                    overlap[seg["speaker"]] += max(
+                        0.0, min(s.end, seg["end"]) - max(s.start, seg["start"])
+                    )
+                speaker = (
+                    max(overlap, key=lambda k: overlap[k])
+                    if overlap and max(overlap.values()) > 0
+                    else None
+                )
+                label = (
+                    names.setdefault(speaker, f"Speaker {len(names) + 1}")
+                    if speaker
+                    else turns[-1][1]
+                    if turns
+                    else "?"
+                )
+                if turns and turns[-1][1] == label:
+                    turns[-1][2].append(s.text.strip())
+                else:
+                    turns.append((s.start, label, [s.text.strip()]))
+        else:
+            turns = [(s.start, None, [s.text.strip()]) for s in sentences]
+    for start, label, texts in turns:
+        click.echo(f"[{stamp(start)}] {label + ': ' if label else ''}{' '.join(texts)}")
+
+
+if __name__ == "__main__":
+    main()
