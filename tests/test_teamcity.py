@@ -1,16 +1,16 @@
 import base64
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from click.testing import CliRunner
 import httpx
 import pytest
+from click import ClickException
+from click.testing import CliRunner
 
 from scripts import teamcity
-
 
 TOKEN = "test-token-never-in-argv"
 
@@ -79,7 +79,7 @@ def test_next_href_is_preserved_and_unrelated_paths_are_rejected():
         "/app/rest/server#fragment",
         "/app/rest/server%0Aheader",
     ):
-        with pytest.raises(Exception):
+        with pytest.raises(ClickException):
             teamcity.rest_path(path)
 
 

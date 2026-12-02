@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 import httpx
 import rich_click as click
-
 
 BUILD_FIELDS = (
     "id,buildTypeId,number,status,state,branchName,defaultBranch,webUrl,"
