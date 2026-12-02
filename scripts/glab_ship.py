@@ -22,9 +22,10 @@ def git(*args: str) -> str:
 
 
 def osc(seq: str):
-    if sys.stdout.isatty():
-        sys.stdout.write(f"\033]{seq}\a")
-        sys.stdout.flush()
+    # the real stdout: rich Live redirects sys.stdout and strips control codes
+    if (out := sys.__stdout__) and out.isatty():
+        out.write(f"\033]{seq}\a")
+        out.flush()
 
 
 def show(step: str, done: int | None = None, total: int = 0):
