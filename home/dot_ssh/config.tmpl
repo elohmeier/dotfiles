@@ -24,10 +24,10 @@ Host *
 {{- if stat "/usr/lib/ssh-keychain.dylib" }}
     SecurityKeyProvider /usr/lib/ssh-keychain.dylib
 {{- end }}
-{{- if stat (joinPath .chezmoi.homeDir ".ssh/id_ecdsa_sk_none") }}
-    # Secure Enclave keys (djust setup-se-ssh): try the no-prompt key first, then Touch ID and the
-    # usual defaults (listing any IdentityFile disables ssh's implicit default list)
-{{- range list "id_ecdsa_sk_none" "id_ecdsa_sk" "id_ed25519" "id_ecdsa" "id_rsa" }}
+{{- if or (stat (joinPath .chezmoi.homeDir ".ssh/id_mldsa44_ed25519")) (stat (joinPath .chezmoi.homeDir ".ssh/id_ecdsa_sk_none")) }}
+    # Prefer OpenSSH 10.6 PQ hybrid key when present, then Secure Enclave keys and defaults
+    # (listing any IdentityFile disables ssh's implicit default list)
+{{- range list "id_mldsa44_ed25519" "id_ecdsa_sk_none" "id_ecdsa_sk" "id_ecdsa" "id_ed25519" "id_rsa" }}
 {{-   if stat (joinPath $.chezmoi.homeDir ".ssh" .) }}
     IdentityFile ~/.ssh/{{ . }}
 {{-   end }}

@@ -31,8 +31,8 @@ else
         echo "Existing SSH key at $key or $key.pub. Move it aside before retrying; TPM setup uses these filenames." >&2
         exit 1
     fi
-    echo 'Creating a TPM-bound SSH key. Choose a passphrase when prompted; the key works only on this TPM.'
-    ssh-tpm-keygen -f "$key" -C "$(hostname) TPM"
+    echo 'Creating a TPM-bound P-384 SSH key. Choose a passphrase when prompted; the key works only on this TPM.'
+    ssh-tpm-keygen -t ecdsa -b 384 -f "$key" -C "$(hostname) TPM"
 fi
 [[ -f $key.pub ]] || ssh-tpm-keygen --print-pubkey "$key.tpm" >"$key.pub"
 if ! { systemctl --user daemon-reload &&
