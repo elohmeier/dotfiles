@@ -289,6 +289,22 @@ macOS notifications or `notify-send` when available, plus a terminal bell.
 when available. It detects completion but cannot recover another process's exit
 status. Use Fish's `timer 10m &` to run a timer in the background.
 
+### Repository checkout roots
+
+`h` and `ghq` use `~/repos` by default with these dotfiles. To route clones
+from a specific host to another directory, add a URL-specific root to
+`~/.config/git/local.gitconfig`, which the managed Git config includes.
+
+```gitconfig
+[ghq "https://git.example.com/"]
+    root = ~/Work
+```
+
+Add a matching SSH section if you use SSH clone URLs. The clone path includes
+the hostname and repository namespace. `h <name>` searches the configured
+roots and uses `ghq` to find checkouts in deeper namespaces. A full clone URL
+selects a specific checkout when names collide.
+
 ### Git worktrees
 
 ```fish

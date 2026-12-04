@@ -18,6 +18,7 @@ def repos(tmp_path, monkeypatch):
     root = tmp_path / "repos"
     root.mkdir()
     monkeypatch.setattr(h, "CODE_ROOT", root)
+    monkeypatch.delenv("GHQ_ROOT", raising=False)
     return root
 
 
@@ -52,6 +53,60 @@ def test_search_breaks_ties_alphabetically(repos, outputs):
     result = CliRunner().invoke(h.main, ["project"])
     assert result.exit_code == 0, result.output
     assert result.stdout == f"{repos}/a.example/owner/project\n"
+
+
+def test_search_finds_folders_and_deep_checkouts_in_scoped_root(
+    repos, outputs, monkeypatch
+):
+    root = repos.parent / "Work Repos"
+    outputs["git", "config", "--null", "--path", "--get-regexp", r"^ghq\..+\.root$"] = (
+        f"ghq.https://git.example/.root\n{root}\0"
+    )
+    shallow = root / "local" / "scratch"
+    shallow.mkdir(parents=True)
+    deep = root / "git.example/group/subgroup/nested/Project"
+    deep.mkdir(parents=True)
+    outputs["ghq", "list", "--full-path"] = str(deep)
+    monkeypatch.setattr(h.shutil, "which", lambda _: "/usr/bin/ghq")
+
+    for term, path in (("scratch", shallow), ("project", deep)):
+        result = CliRunner().invoke(h.main, [term])
+        assert result.exit_code == 0, result.output
+        assert result.stdout == f"{path}\n"
+
+
+@pytest.mark.parametrize(
+    ("term", "config_url"),
+    [
+        ("https://git.example/group/repo.git", "https://git.example/group/repo.git"),
+        ("git@git.example:group/repo.git", "ssh://git@git.example/group/repo.git"),
+        (
+            "ssh://git@git.example:7999/group/repo.git",
+            "ssh://git@git.example:7999/group/repo.git",
+        ),
+    ],
+)
+def test_url_lookup_uses_scoped_root(repos, outputs, term, config_url, monkeypatch):
+    root = repos.parent / "Work"
+    outputs["git", "config", "--path", "--get-urlmatch", "ghq.root", config_url] = str(
+        root
+    )
+    path = root / "git.example/group/repo"
+    path.mkdir(parents=True)
+    original = repos / "git.example/group/repo"
+    original.mkdir(parents=True)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("existing checkouts must not run git clone")
+
+    monkeypatch.setattr(h.subprocess, "run", unexpected)
+    result = CliRunner().invoke(h.main, [term])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{path}\n"
+    path.rmdir()
+    result = CliRunner().invoke(h.main, [term])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{original}\n"
 
 
 @pytest.mark.parametrize(
@@ -207,23 +262,41 @@ def test_errors_and_usage_print_current_directory(repos, outputs, args):
     assert result.stderr
 
 
-def test_real_git_clone_prints_only_destination(tmp_path):
+@pytest.mark.parametrize("scoped", [False, True])
+def test_real_git_clone_prints_only_destination(tmp_path, scoped):
     source = tmp_path / "source.git"
     subprocess.run(
         ["git", "init", "--bare", str(source)], capture_output=True, check=True
     )
+    config = tmp_path / "gitconfig"
+    url = source.as_uri()
+    destination = tmp_path / "repos" / source.relative_to(source.anchor).with_suffix("")
+    if scoped:
+        url = "https://git.example/group/subgroup/source.git"
+        destination = tmp_path / "Work" / "git.example/group/subgroup/source"
+        config.write_text(
+            "[ghq]\n"
+            "    root = ~/repos\n"
+            '[ghq "https://git.example/"]\n'
+            "    root = ~/Work\n"
+            f'[url "{source.as_uri()}"]\n'
+            f"    insteadOf = {url}\n"
+        )
+    else:
+        config.touch()
+    env = os.environ | {
+        "HOME": str(tmp_path),
+        "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    env.pop("GHQ_ROOT", None)
     result = subprocess.run(
-        [sys.executable, "-m", "scripts.h", source.as_uri()],
-        env=os.environ
-        | {
-            "HOME": str(tmp_path),
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-        },
+        [sys.executable, "-m", "scripts.h", url],
+        check=False,
+        env=env,
         capture_output=True,
         text=True,
     )
-    destination = tmp_path / "repos" / source.relative_to(source.anchor).with_suffix("")
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{destination}\n"
     assert "Cloning into" in result.stderr

@@ -1,8 +1,9 @@
-"""Clone repositories into ~/repos and print their directory for shell navigation."""
+"""Find or clone repositories in ghq roots and print their directory."""
 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,27 +24,67 @@ def abort(message: str) -> Never:
 
 
 def output(*args: str) -> str:
-    return subprocess.run(args, stdout=subprocess.PIPE, text=True).stdout.strip()
+    return subprocess.run(
+        args, check=False, stdout=subprocess.PIPE, text=True
+    ).stdout.strip()
+
+
+def checkout_roots() -> tuple[Path, ...]:
+    if override := os.environ.get("GHQ_ROOT"):
+        paths = override.split(os.pathsep)
+    else:
+        general = output(
+            "git", "config", "--path", "--get-all", "ghq.root"
+        ).splitlines()
+        scoped = output(
+            "git", "config", "--null", "--path", "--get-regexp", r"^ghq\..+\.root$"
+        )
+        paths = list(reversed(general or [str(CODE_ROOT)]))
+        paths.extend(entry.partition("\n")[2] for entry in scoped.split("\0") if entry)
+    return tuple(dict.fromkeys(Path(path).expanduser().absolute() for path in paths))
 
 
 def url_path(url: str) -> Path:
+    if "://" not in url:
+        url = "ssh://" + url.replace(":", "/", 1)
     parsed = urlsplit(url)
-    return CODE_ROOT / (parsed.hostname or "") / parsed.path.lstrip("/")
+    relative = Path(parsed.hostname or "") / parsed.path.lstrip("/")
+    if relative.suffix == ".git":
+        relative = relative.with_suffix("")
+
+    roots = checkout_roots()
+    configured = ""
+    if not os.environ.get("GHQ_ROOT"):
+        configured = output(
+            "git", "config", "--path", "--get-urlmatch", "ghq.root", url
+        )
+    root = Path(configured).expanduser().absolute() if configured else roots[0]
+    candidates = (candidate / relative for candidate in (root, *roots))
+    return next((path for path in candidates if path.is_dir()), root / relative)
 
 
 def find_repo(term: str) -> Path | None:
+    def matches(path: Path) -> bool:
+        name = path.name.lower() if term == term.lower() else path.name
+        return name == term
+
     found = None
     found_depth = -1
-    for directory, children, _ in os.walk(CODE_ROOT):
-        children.sort()
-        path = Path(directory)
-        depth = len(path.relative_to(CODE_ROOT).parts)
-        name = path.name.lower() if term == term.lower() else path.name
-        if name == term and depth > found_depth:
-            found, found_depth = path, depth
-        if depth >= 3:
-            children.clear()
-    return found
+    for root in checkout_roots():
+        for directory, children, _ in os.walk(root):
+            children.sort()
+            path = Path(directory)
+            depth = len(path.relative_to(root).parts)
+            if matches(path) and depth > found_depth:
+                found, found_depth = path, depth
+            if depth >= 3:
+                children.clear()
+    if found is not None or not shutil.which("ghq"):
+        return found
+
+    # ghq discovers actual checkouts in deeper namespaces.
+    paths = output("ghq", "list", "--full-path").splitlines()
+    return next((path for path in map(Path, sorted(paths)) if matches(path)), None)
 
 
 @click.command(
@@ -79,7 +120,7 @@ def main(term: str | None, git_opts: tuple[str, ...]) -> None:
         except HTTPError:
             pass
         url = f"git@github.com:{owner}/{repo}.git"
-        path = CODE_ROOT / "github.com" / owner / repo
+        path = url_path(url)
     elif svn:
         fetch = output("git", "ls-remote", "--get-url", term)
         url = output(
@@ -89,19 +130,17 @@ def main(term: str | None, git_opts: tuple[str, ...]) -> None:
             abort(f"{term} not found")
         svn = term[: len(term) - len(fetch) + len(url)]
         path = url_path(svn)
-    elif "://" in term:
+    elif "://" in term or re.fullmatch(r"git(?:ea)?@[^:]+:.*", term):
         path = url_path(term)
-    elif match := re.fullmatch(r"git(?:ea)?@([^:]+):(.*)", term):
-        path = CODE_ROOT / match[1] / match[2]
     elif re.fullmatch(r"[\w.\-]+", term):
         path = find_repo(term)
+        if path is not None and path.suffix == ".git":
+            path = path.with_suffix("")
     else:
         abort(f"Unknown pattern for {term}")
 
     if path is None:
         abort(f"{term} not found")
-    if path.suffix == ".git":
-        path = path.with_suffix("")
     if not path.is_dir():
         missing = []
         parent = path.parent
@@ -115,7 +154,7 @@ def main(term: str | None, git_opts: tuple[str, ...]) -> None:
             else ["clone", *(git_opts or ("--recursive",))]
         )
         result = subprocess.run(
-            ["git", *clone, "--", url, str(path)], stdout=sys.stderr
+            ["git", *clone, "--", url, str(path)], check=False, stdout=sys.stderr
         )
         if result.returncode:
             for parent in missing:

@@ -7,8 +7,9 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import urlsplit
 
 import rich_click as click
@@ -19,7 +20,7 @@ console = Console()
 
 SKIP_RE = re.compile(
     r"(^|[-_/])([a-z0-9]*dummy[a-z0-9]*|[a-z0-9]*test[a-z0-9]*|deletion[-_]scheduled)([-_/]|$)",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -45,6 +46,7 @@ def _fetch_repositories(host: str) -> list[dict[str, Any]]:
                 str(page),
             ],
             capture_output=True,
+            check=False,
             env=env,
             text=True,
         )
@@ -104,6 +106,7 @@ def _ensure_ghq_is_available() -> None:
         subprocess.run(
             ["which", "ghq"],
             capture_output=True,
+            check=False,
         ).returncode
         == 0
     )
@@ -124,14 +127,14 @@ def _repo_url(repo: dict[str, Any], host: str) -> str:
     return f"https://{_host_netloc(host)}{path}"
 
 
-def _repo_path(repo: dict[str, Any], clone_host: str, ghq_root: str) -> str | None:
-    """Return the existing ghq path for clone_host."""
-    path = os.path.join(
-        ghq_root,
-        _host_netloc(clone_host),
-        repo["path_with_namespace"],
-    )
-    return path if os.path.exists(os.path.join(path, ".git")) else None
+def _repo_path(repo: dict[str, Any], ghq_roots: list[str]) -> str | None:
+    """Return the existing checkout under any configured ghq root."""
+    host = urlsplit(repo["http_url_to_repo"]).hostname or ""
+    for root in ghq_roots:
+        path = os.path.join(root, host, repo["path_with_namespace"])
+        if os.path.exists(os.path.join(path, ".git")):
+            return path
+    return None
 
 
 def _api_url(repo: dict[str, Any], host: str) -> str:
@@ -166,6 +169,7 @@ def _set_origin_to_api_url(
             _api_url(repo, host),
         ],
         capture_output=True,
+        check=False,
         text=True,
     )
     return (
@@ -179,12 +183,12 @@ def _sync_repo(
     repo: dict[str, Any],
     dry_run: bool,
     host: str,
-    ghq_root: str,
+    ghq_roots: list[str],
 ) -> tuple[bool | str, str]:
     """Clone a repository or fetch its remote branches without pulling."""
     name = repo["path_with_namespace"]
     clone_host = _host_netloc(repo["http_url_to_repo"])
-    repo_path = _repo_path(repo, clone_host, ghq_root)
+    repo_path = _repo_path(repo, ghq_roots)
     command = (
         [
             "git",
@@ -208,12 +212,13 @@ def _sync_repo(
     result = subprocess.run(
         command,
         capture_output=True,
+        check=False,
         env=None if repo_path else _clone_env(host, clone_host),
         text=True,
     )
     if result.returncode != 0:
         return result.stderr.strip() or result.stdout.strip() or False, name
-    repo_path = repo_path or _repo_path(repo, clone_host, ghq_root)
+    repo_path = repo_path or _repo_path(repo, ghq_roots)
     return (
         _set_origin_to_api_url(repo_path, repo, host)
         if repo_path
@@ -260,7 +265,9 @@ def main(
     console.print(f"Found {len(all_repos)} repositories total")
     filtered_repos = _filter_group_repositories(all_repos, include_dummy_test)
     _ensure_ghq_is_available()
-    ghq_root = subprocess.check_output(["ghq", "root"], text=True).strip()
+    ghq_roots = subprocess.check_output(
+        ["ghq", "root", "--all"], text=True
+    ).splitlines()
 
     with Progress() as progress:
         task = progress.add_task("Processing repos...", total=len(filtered_repos))
@@ -270,7 +277,7 @@ def main(
                 name = repo["path_with_namespace"]
                 progress.update(task, description=f"Processing {name}")
 
-                result, repo_name = _sync_repo(repo, dry_run, host, ghq_root)
+                result, repo_name = _sync_repo(repo, dry_run, host, ghq_roots)
                 if dry_run:
                     console.print(f"[dim]{result}[/dim]")
                 elif result is not True:
@@ -280,7 +287,7 @@ def main(
         else:
             with ThreadPoolExecutor(max_workers=parallel) as executor:
                 futures = {
-                    executor.submit(_sync_repo, repo, dry_run, host, ghq_root): repo
+                    executor.submit(_sync_repo, repo, dry_run, host, ghq_roots): repo
                     for repo in filtered_repos
                 }
 
