@@ -1,3 +1,10 @@
+{{- with lookPath "fish" -}}
+if [[ $0 == -bash && $- == *i* && -n ${REX_BLOCK:-} ]]; then
+    export SHELL={{ . | quote }}
+    exec "$SHELL" --login --interactive
+fi
+
+{{ end -}}
 [ -f /etc/bashrc ] && . /etc/bashrc
 {{ with (lookPath "/opt/workbrew/bin/brew" | default (lookPath "brew")) -}}
 export PATH="{{ dir . }}:$PATH"
