@@ -1,0 +1,8 @@
+{{- $defaults := lookPath "defaults" | quote -}}
+{{- $fontFamily := coalesce (index . "terminalFontFamily") (index . "ghosttyFontFamily") -}}
+{{- $fontSize := coalesce (index . "terminalFontSize") (index . "ghosttyFontSize") -}}
+#!/bin/sh
+set -e
+{{ $defaults }} write com.superlogical.rex Workspace.terminalFontName -string {{ $fontFamily | quote }}
+{{ $defaults }} write com.superlogical.rex Workspace.terminalFontPointSize -float {{ $fontSize }}
+{{ $defaults }} write com.superlogical.rex Workspace.terminalSynthesizesMissingStyles -bool false

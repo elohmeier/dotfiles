@@ -16,13 +16,15 @@ command = "fish"
 email = {{ promptStringOnce . "email" "Email" "enno@nerdworks.de" | quote }}
 githubEmail = {{ promptStringOnce . "githubEmail" "GitHub email (blank to disable)" "2536303+elohmeier@users.noreply.github.com" | quote }}
 name = {{ promptStringOnce . "name" "Name" "Enno Richter" | quote }}
-{{- $ghosttyFontFamily := promptChoiceOnce . "ghosttyFontFamily" "Ghostty font family" (list "Spleen 6x12" "Spleen 8x16") "Spleen 6x12" }}
-{{- $ghosttyFontSize := index (dict "Spleen 6x12" 12 "Spleen 8x16" 16) $ghosttyFontFamily }}
+{{- $savedFontFamily := coalesce (index . "terminalFontFamily") (index . "ghosttyFontFamily") }}
+{{- $fontFamily := promptChoiceOnce (dict "terminalFontFamily" $savedFontFamily) "terminalFontFamily" "Terminal font family" (list "Spleen 6x12" "Spleen 8x16") "Spleen 6x12" }}
+{{- $fontSize := index (dict "Spleen 6x12" 12 "Spleen 8x16" 16) $fontFamily }}
 {{- if eq .chezmoi.os "linux" }}
-{{- $ghosttyFontSize = mulf $ghosttyFontSize 0.75 }}
+{{- $fontSize = mulf $fontSize 0.75 }}
 {{- end }}
-ghosttyFontFamily = {{ $ghosttyFontFamily | quote }}
-ghosttyFontSize = {{ promptIntOnce . "ghosttyFontSize" "Ghostty font size (points)" (int64 $ghosttyFontSize) }}
+{{- $savedFontSize := coalesce (index . "terminalFontSize") (index . "ghosttyFontSize") }}
+terminalFontFamily = {{ $fontFamily | quote }}
+terminalFontSize = {{ promptIntOnce (dict "terminalFontSize" $savedFontSize) "terminalFontSize" "Terminal font size (points)" (int64 $fontSize) }}
 
 enableEmail = {{ promptBoolOnce . "enableEmail" "Enable email configuration" false }}
 enableSecrets = {{ promptBoolOnce . "enableSecrets" "Enable secrets" false }}
