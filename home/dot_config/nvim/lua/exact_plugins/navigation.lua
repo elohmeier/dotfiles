@@ -9,6 +9,16 @@ vim.pack.add({
 
 require("nvim-web-devicons").setup()
 
+local function set_neo_tree_root_highlight()
+  vim.api.nvim_set_hl(0, "NeoTreeRootName", { link = "NeoTreeNormal" })
+end
+
+set_neo_tree_root_highlight()
+vim.api.nvim_create_autocmd("ColorScheme", {
+  group = vim.api.nvim_create_augroup("config.neo_tree_highlights", { clear = true }),
+  callback = set_neo_tree_root_highlight,
+})
+
 require("neo-tree").setup({
   sources = { "filesystem", "buffers", "git_status", "document_symbols" },
   filesystem = {
