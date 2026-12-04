@@ -1,0 +1,4 @@
+{{- with lookPath "fish" -}}
+#!/bin/sh
+{{ lookPath "defaults" | quote }} write com.superlogical.rex Workspace.terminalStartupCommand -string {{ printf "%s --login --interactive" . | quote }}
+{{- end }}
