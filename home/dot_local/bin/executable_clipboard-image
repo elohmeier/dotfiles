@@ -1,0 +1,30 @@
+#!/usr/bin/env swift
+import AppKit
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("\(message)\n".utf8))
+    exit(EXIT_FAILURE)
+}
+
+guard CommandLine.arguments.count == 2 else {
+    fail("Usage: clipboard-image DIRECTORY")
+}
+
+let pasteboard = NSPasteboard.general
+guard let png = pasteboard.data(forType: .png)
+    ?? NSImage(pasteboard: pasteboard)?.tiffRepresentation
+        .flatMap(NSBitmapImageRep.init(data:))?
+        .representation(using: .png, properties: [:])
+else {
+    fail("No image found on the clipboard")
+}
+
+let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let filename = "image-\(UUID().uuidString.lowercased()).png"
+do {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try png.write(to: directory.appendingPathComponent(filename), options: .atomic)
+} catch {
+    fail(error.localizedDescription)
+}
+print(filename)

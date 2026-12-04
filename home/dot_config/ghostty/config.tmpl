@@ -12,6 +12,11 @@ font-size = {{ coalesce (index . "terminalFontSize") (index . "ghosttyFontSize")
 font-synthetic-style = false
 
 copy-on-select = true
+{{- if eq .chezmoi.os "darwin" }}
+
+# Send F12 for Markdown image paste through tmux.
+keybind = super+alt+v=csi:24~
+{{- end }}
 
 # Aerospace compat
 # resize-overlay = never
