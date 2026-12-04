@@ -1,4 +1,4 @@
-vim.pack.add({ "https://github.com/stevearc/conform.nvim" })
+vim.cmd.packadd("conform.nvim")
 local conform = require("conform")
 conform.setup({
   formatters_by_ft = {
@@ -31,14 +31,7 @@ conform.setup({
     ["_"] = { "trim_whitespace" },
   },
   formatters = {
-    dprint = {
-      prepend_args = function(_, ctx)
-        if not vim.fs.root(ctx.dirname, { "dprint.json", ".dprint.json", "dprint.jsonc", ".dprint.jsonc" }) then
-          return { "--config", vim.fn.expand("~/.config/dprint.json") }
-        end
-        return {}
-      end,
-    },
+    dprint = require("config.dprint"),
     djade = {
       command = "djade",
       args = { "$FILENAME" },

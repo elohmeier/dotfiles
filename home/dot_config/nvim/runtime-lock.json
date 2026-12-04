@@ -1,0 +1,194 @@
+{
+  "dprint": [
+    {
+      "sha256": "811ca4c6f732bcd6f707bc2f42d42395bb4127cdf829960cf628a18fc149777e",
+      "url": "https://plugins.dprint.dev/json-0.25.2.wasm"
+    },
+    {
+      "sha256": "77d0095123be1df7c802ef1b8875433c757f79238c26a58d1c49b8cafca44e2c",
+      "url": "https://plugins.dprint.dev/markdown-0.28.2.wasm"
+    },
+    {
+      "sha256": "776e088ed4255a51a80e3640e5fd20b15661147e86df3e99611aaa37e9c59852",
+      "url": "https://plugins.dprint.dev/toml-0.9.0.wasm"
+    },
+    {
+      "sha256": "40a2fdda7040317eb1b23520f3a00769a5571eedb049c4ca9175c1b9eeba01ae",
+      "url": "https://plugins.dprint.dev/g-plane/pretty_yaml-v0.6.0.wasm"
+    },
+    {
+      "sha256": "44730030935227dab70366454c5e9b55c5ea8c4fe4d126cc3e5119e94014c85c",
+      "url": "https://plugins.dprint.dev/typescript-0.95.15.wasm"
+    },
+    {
+      "sha256": "15a1a8a6cb05c60f9518b4d8326c8a03681f4c4533b9392c8353a54082b3691e",
+      "url": "https://plugins.dprint.dev/g-plane/malva-v0.15.2.wasm"
+    },
+    {
+      "sha256": "1fb1c5898b0cc4b7ec6eb4952878ebada7b8ef19dcc293b59f614538d319da85",
+      "url": "https://plugins.dprint.dev/g-plane/markup_fmt-v0.26.0.wasm"
+    }
+  ],
+  "fff": {
+    "sha256": "3b8b8486c41ba2dbbfba42880f90e737895c85181511a24fcdd0448496bf38eb",
+    "toolchain": "1.99.1",
+    "url": "https://codeload.github.com/dmtrKovalenko/fff.nvim/tar.gz/d84c0a10cd5ea23285cb5575fa90179f51710f99"
+  },
+  "parsers": {
+    "bash": {
+      "sha256": "879e8951ea2cc82455407e3eda0293319657ec53e83191e0fb5a67430d10d804",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-bash/tar.gz/a06c2e4415e9bc0346c6b86d401879ffb44058f7"
+    },
+    "beancount": {
+      "sha256": "2ca6fe1c821d10b0f4a6b5c399ea205c3596101d8772bebac8e139efda08ef57",
+      "url": "https://codeload.github.com/polarmutex/tree-sitter-beancount/tar.gz/c8a9780610dbe8ade4888045b1f2caa7a0a9d8aa"
+    },
+    "c": {
+      "sha256": "dc3979e40fce678c27273ba8ab93b48b5acd6b91d1dfde6a4451222d366d689f",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-c/tar.gz/b780e47fc780ddc8da13afa35a3f4ed5c157823d"
+    },
+    "dtd": {
+      "location": "dtd",
+      "sha256": "1b7611ba3f2af55768acfbfbaf2fd2eb404ba61b14a85056d4f8d8326fc55146",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-xml/tar.gz/5000ae8f22d11fbe93939b05c1e37cf21117162d"
+    },
+    "git_config": {
+      "sha256": "0cd5e0379abb8085e7457352ae0f8be19e34b71d81b20928b6350045620d8fba",
+      "url": "https://codeload.github.com/the-mikedavis/tree-sitter-git-config/tar.gz/3a61756a81a86291a0f48e3eeeaa0692b9981aa9"
+    },
+    "git_rebase": {
+      "sha256": "951d33ba305003ad3444ea89cb878d63fdee03c376f2f43efb389a0cccd4efea",
+      "url": "https://codeload.github.com/the-mikedavis/tree-sitter-git-rebase/tar.gz/32686d6b72980b36f876ae2d07719c9c3ed154e2"
+    },
+    "gitattributes": {
+      "sha256": "397b8dab3f4338a6916e963f2f2b51a8a3c2b4e1681bf391686c27cd4ccea056",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-gitattributes/tar.gz/1b7af09d45b579f9f288453b95ad555f1f431645"
+    },
+    "gitcommit": {
+      "sha256": "d75f6361a4799915d20d0919e3426e12bc41e5a73fc7fc2ebf0c62206b17ec44",
+      "url": "https://codeload.github.com/gbprod/tree-sitter-gitcommit/tar.gz/a87878a27b78f75ba59df5bb2fbe36ce88c319ab"
+    },
+    "gitignore": {
+      "sha256": "15727772801cf49bd85b147dc7f77f6c3ddabbdb3b3d55c6580e7dd8f7aa559c",
+      "url": "https://codeload.github.com/shunsambongi/tree-sitter-gitignore/tar.gz/f4685bf11ac466dd278449bcfe5fd014e94aa504"
+    },
+    "hcl": {
+      "sha256": "b71a0efe45b2aef5e91410d8d4ce15d107be47bc1f729752efae53c60d2d1158",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-hcl/tar.gz/64ad62785d442eb4d45df3a1764962dafd5bc98b"
+    },
+    "helm": {
+      "location": "dialects/helm",
+      "sha256": "86bcd2cd462a2fdd94a60bb44b6f15e99b3d02177c5d631cbf45761bae482458",
+      "url": "https://codeload.github.com/ngalaiko/tree-sitter-go-template/tar.gz/aa71f63de226c5592dfbfc1f29949522d7c95fac"
+    },
+    "javascript": {
+      "sha256": "f3e51e9f7b129f62a817551ae22a878dac5c18d71c456d5ad73e9c82d687f33d",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-javascript/tar.gz/58404d8cf191d69f2674a8fd507bd5776f46cb11"
+    },
+    "jsdoc": {
+      "sha256": "070614b15e8333744c886db18ef63a3cfce7bfd0c4c4678c43d8be3457cbc070",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-jsdoc/tar.gz/658d18dcdddb75c760363faa4963427a7c6b52db"
+    },
+    "json": {
+      "sha256": "5735ec109268bdc25eb67875b96bc891de1f405253a1d3f9528a504249b0f832",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-json/tar.gz/254c42a6476413b776221e03982ac8ae159eeb72"
+    },
+    "jsonnet": {
+      "sha256": "0d68bc9b85db3986284668eec6d9bb1a50c75e33b376cdbc8cce46cdb4af80b2",
+      "url": "https://codeload.github.com/sourcegraph/tree-sitter-jsonnet/tar.gz/ddd075f1939aed8147b7aa67f042eda3fce22790"
+    },
+    "just": {
+      "sha256": "80796f469a8456e75e11f430bbfe1299caaea92bce9784b4b6b6f2165b8b9a36",
+      "url": "https://codeload.github.com/IndianBoy42/tree-sitter-just/tar.gz/5685543a6e64f66335e25518c9ae8ffa1dae3d01"
+    },
+    "lua": {
+      "sha256": "82c3ca5808de02addd9c7fb5275d89260c6557019aa6e40ca52c0595bf1d33cd",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-lua/tar.gz/10fe0054734eec83049514ea2e718b2a56acd0c9"
+    },
+    "make": {
+      "sha256": "bd60f6d2950086ba5d1d81e0890fc3e4e71e4d276b58b8cc1e1e95c9609ce331",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-make/tar.gz/70613f3d812cbabbd7f38d104d60a409c4008b43"
+    },
+    "markdown": {
+      "location": "tree-sitter-markdown",
+      "sha256": "a712569a59f127fd44a1cb59eecdb05d63fa2ccb4622b7d822bff199bf6fb133",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-markdown/tar.gz/a0a00f817d02412bd92c54d316f164d827b57b5c"
+    },
+    "markdown_inline": {
+      "location": "tree-sitter-markdown-inline",
+      "sha256": "a712569a59f127fd44a1cb59eecdb05d63fa2ccb4622b7d822bff199bf6fb133",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-markdown/tar.gz/a0a00f817d02412bd92c54d316f164d827b57b5c"
+    },
+    "nix": {
+      "sha256": "40c0011bb6e50eb7f5d62eafebe1761c4f9667bf40c036b0c578a4e9725e0839",
+      "url": "https://codeload.github.com/nix-community/tree-sitter-nix/tar.gz/3d0173d903e630b6e14d17f1cf79488791379ded"
+    },
+    "puppet": {
+      "sha256": "42742bfd62c29c2f9381d3e4096b0b44f935a083e35f9a751a2e52638529795c",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-puppet/tar.gz/15f192929b7d317f5914de2b4accd37b349182a6"
+    },
+    "python": {
+      "sha256": "4609a3665a620e117acf795ff01b9e965880f81745f287a16336f4ca86cf270c",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-python/tar.gz/v0.25.0"
+    },
+    "readline": {
+      "sha256": "83def43fc61e8932d8ff4b70a3a69e7d23908fcb9ef0d84e978816d8c8932471",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-readline/tar.gz/6b744c527aebd12e46a5ecb3aebdb8d621a8e83e"
+    },
+    "regex": {
+      "sha256": "a31267c9190042e4a851f826721f2a5cd2f0df5890a0fc5ff8c4471d853612f4",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-regex/tar.gz/b2ac15e27fce703d2f37a79ccd94a5c0cbe9720b"
+    },
+    "rhai": {
+      "sha256": "3b92b26e214b36871c42b8c743448395b1251e9fcfed4b74ebc54570fa134116",
+      "url": "https://codeload.github.com/elkowar/tree-sitter-rhai/tar.gz/4ac7384d487ffcb54e746ef1569585a749370c5b"
+    },
+    "ruby": {
+      "sha256": "f7aa2408f1b39922f85add38cacd60b59828a8222c609a240f08779d46d079d9",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-ruby/tar.gz/ad907a69da0c8a4f7a943a7fe012712208da6dee"
+    },
+    "rust": {
+      "sha256": "dee82ddfd01bfc3a8ed201cc03b56448107d3217a4b3a7a8fc7fa6bc32b2405b",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-rust/tar.gz/77a3747266f4d621d0757825e6b11edcbf991ca5"
+    },
+    "svelte": {
+      "sha256": "67e2a0009296351fe8ded076ecaed386ddd1d6d91e30689a2db17fd90dbe11a9",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-svelte/tar.gz/ae5199db47757f785e43a14b332118a5474de1a2"
+    },
+    "terraform": {
+      "location": "dialects/terraform",
+      "sha256": "b71a0efe45b2aef5e91410d8d4ce15d107be47bc1f729752efae53c60d2d1158",
+      "url": "https://codeload.github.com/MichaHoffmann/tree-sitter-hcl/tar.gz/64ad62785d442eb4d45df3a1764962dafd5bc98b"
+    },
+    "toml": {
+      "sha256": "feeb2e1cf531588cdcfb9c57292620151a08597f18a98dad26cc17fd4b544dcb",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-toml/tar.gz/64b56832c2cffe41758f28e05c756a3a98d16f41"
+    },
+    "typescript": {
+      "location": "typescript",
+      "sha256": "96ce4d1b513767d414bcca408efd9b49879162cceecdbed79a88e8ad2184f385",
+      "url": "https://codeload.github.com/tree-sitter/tree-sitter-typescript/tar.gz/75b3874edb2dc714fb1fd77a32013d0f8699989f"
+    },
+    "typst": {
+      "sha256": "0674b2bb9ab920f7fa83ffb6a42a320df14b783fbc7cabd25d71503865e7cd4b",
+      "url": "https://codeload.github.com/uben0/tree-sitter-typst/tar.gz/46cf4ded12ee974a70bf8457263b67ad7ee0379d"
+    },
+    "vim": {
+      "sha256": "f699eb09ace8baccc3ba5035458b2d9f8783ea30b5f4a3e2a080d291152b58e7",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-vim/tar.gz/039c8d0aa1deae00ddeb0374dd70bcc0ec56938d"
+    },
+    "vimdoc": {
+      "sha256": "7f49d96014083308e519db59a88ea2d0029dcba24085f5372fd80ee6d9731fda",
+      "url": "https://codeload.github.com/neovim/tree-sitter-vimdoc/tar.gz/23daa416c1ff5d15f59a1aa648f031d6e3ee15c5"
+    },
+    "xml": {
+      "location": "xml",
+      "sha256": "1b7611ba3f2af55768acfbfbaf2fd2eb404ba61b14a85056d4f8d8326fc55146",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-xml/tar.gz/5000ae8f22d11fbe93939b05c1e37cf21117162d"
+    },
+    "yaml": {
+      "sha256": "6548cd059983e8073dfa39f102641f71d045b37f3a05b7ebd799ad17df8471d1",
+      "url": "https://codeload.github.com/tree-sitter-grammars/tree-sitter-yaml/tar.gz/a1c4812a73ec5e089de8e441fdea3a921e8d5079"
+    }
+  }
+}

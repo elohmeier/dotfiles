@@ -202,6 +202,77 @@ def test_rendered_configuration(render, platform, theme):
             assert checked.returncode == 0, f"{name}: {checked.stderr}"
 
 
+@pytest.mark.parametrize("theme", THEMES)
+def test_neovim_ignores_external_runtime_and_packages(render, tmp_path, theme):
+    nvim = shutil.which("nvim")
+    if nvim is None:
+        pytest.skip("Neovim is required for runtime validation")
+    version = subprocess.check_output([nvim, "--version"], text=True).splitlines()[0]
+    match = re.search(r"v(\d+)\.(\d+)", version)
+    if match is None or tuple(map(int, match.groups())) < (0, 12):
+        pytest.skip("Neovim 0.12 or later is required")
+
+    entries, _ = render("linux", theme)
+    home = tmp_path / "home"
+    for name, entry in entries.items():
+        if name.startswith(".config/nvim/") and entry["type"] == "file":
+            path = home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(entry["contents"])
+
+    data = tmp_path / "nvim-data"
+    site = data / "nvim/site"
+    for path in (
+        site / "plugin/unwanted.lua",
+        site / "pack/test/start/unwanted/plugin/unwanted.lua",
+    ):
+        path.parent.mkdir(parents=True)
+        path.write_text("vim.g.unwanted_runtime_loaded = true\n")
+    (site / "parser").mkdir()
+    (site / "parser/c.so").touch()
+
+    env = os.environ.copy()
+    for key in ("VIM", "VIMRUNTIME", "NVIM_APPNAME"):
+        env.pop(key, None)
+    env.update(
+        HOME=str(home),
+        XDG_CONFIG_HOME=str(home / ".config"),
+        XDG_DATA_HOME=str(data),
+        XDG_STATE_HOME=str(tmp_path / "nvim-state"),
+        XDG_CACHE_HOME=str(tmp_path / "nvim-cache"),
+    )
+    expected = theme.replace("_", "-")
+    check = tmp_path / "check.lua"
+    check.write_text(f"""
+if vim.v.errmsg ~= "" or vim.g.colors_name ~= "{expected}"
+  or vim.g.unwanted_runtime_loaded or vim.o.runtimepath:find(vim.fn.stdpath("data") .. "/site", 1, true)
+  or vim.fn.exists(":Undotree") ~= 2 or vim.fn.exists(":DiffTool") ~= 2
+  or vim.fn.exists(":Telescope") ~= 0 or vim.fn.exists(":Gitsigns") ~= 0
+  or vim.fn.maparg("ys", "n") == ""
+  or vim.fn.exists(":TSInstall") ~= 0 or vim.fn.exists(":TSUpdate") ~= 0
+  then vim.cmd.cquit() end
+""")
+    env["DOTFILES_NVIM_CHECK"] = str(check)
+    result = subprocess.run(
+        [
+            nvim,
+            "--headless",
+            "-i",
+            "NONE",
+            "-c",
+            "lua dofile(vim.env.DOTFILES_NVIM_CHECK)",
+            "-c",
+            "qa",
+        ],
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_bootstrap_detects_tools_installed_by_package_hook(tmp_path):
     executable = shutil.which("chezmoi")
     if executable is None:

@@ -1,20 +1,14 @@
-vim.pack.add({
-  { src = "https://github.com/kylechui/nvim-surround", version = vim.version.range("4.0") },
-})
+require("config.surround")
+require("config.notebook")
 
-require("nvim-surround").setup({})
-
-if vim.fn.executable("jupytext") == 1 then
-  vim.pack.add({ { src = "https://github.com/goerz/jupytext.nvim", version = "v0.2.0" } })
-  require("jupytext").setup({}) -- Register notebook read handlers before the first buffer opens.
-end
-
-if vim.fn.executable("magick") == 1 then
-  vim.pack.add({ "https://github.com/3rd/image.nvim" })
+if require("config.runtime").has_packages and vim.fn.executable("magick") == 1 then
+  vim.cmd.packadd("image.nvim")
   require("image").setup({
     backend = "kitty",
     integrations = {
-      markdown = { enabled = true },
+      markdown = { enabled = true, download_remote_images = false },
+      asciidoc = { download_remote_images = false },
+      syslang = { download_remote_images = false },
       neorg = { enabled = false },
       typst = { enabled = false },
     },

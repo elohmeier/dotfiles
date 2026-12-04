@@ -179,16 +179,28 @@ The password store uses passage (age). Its recipients are listed in
 `~/.passage/identities` (Secure Enclave key on macOS, TPM key on Linux) and is
 unlocked once per boot through the age-plugin-se / age-plugin-tpm agent.
 
-`djust install-nvim` installs Neovim, Tree-sitter CLI, Git, and ripgrep for code
-browsing, skipping commands already in `PATH`. Tree-sitter parser installation
-also needs a C compiler, curl, and tar on the system.
+`djust install-nvim` installs Neovim, Git, and ripgrep for code browsing, skipping
+commands already in `PATH`. After applying the dotfiles, run
+`djust install-nvim-plugins` to install the pinned GitHub packages from
+[`plugins-lock.json`](home/dot_config/nvim/plugins-lock.json). The themes,
+common surround commands, and Jupytext integration live in the dotfiles.
 
-`djust install-nvim-extras` adds language servers, formatters, notebook conversion,
-and images. Neovim activates language servers, notebook conversion, and images
-when their executables are available; format-on-save skips buffers without an
-available formatter. Run `chezmoi apply` after installing extras to enable Git's
-notebook diff settings, then restart Neovim. `djust install-extras` includes only
-the basic Neovim setup; agent CLIs remain in `djust install-npm-tools`.
+`djust install-nvim-runtime` also builds the Tree-sitter parsers and FFF library
+and installs the dprint WASM files pinned in
+[`runtime-lock.json`](home/dot_config/nvim/runtime-lock.json). This step needs a
+C compiler, curl, tar, Tree-sitter CLI, and Rustup. Restart Neovim after setup.
+Before the native build, file picking uses Telescope and syntax uses bundled
+parsers.
+
+`djust install-nvim-extras` adds language servers, formatters, Jupytext, and
+ImageMagick. Format-on-save uses installed formatters and falls back to an
+attached language server. Neovim passes its approved local WASM plugins to
+dprint and uses standalone project JSON or JSONC settings where available.
+Markdown renders local images inline in Kitty-compatible terminals.
+`:PreviewImage` also opens the local image on the current line. Use
+`jj resolve --tool :editor` to edit marked conflicts. Run `chezmoi apply` after
+installing extras to enable Git's notebook diff settings. The basic Neovim
+setup is also included in `djust install-extras`.
 
 The Neovim extras use Ruff for Python linting and ty for type checking. To use
 basedpyright in a project, install it separately with `brew install basedpyright`

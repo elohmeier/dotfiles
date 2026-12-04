@@ -1,13 +1,9 @@
-vim.pack.add({
-  "https://github.com/nvim-tree/nvim-web-devicons",
-  "https://github.com/nvim-lua/plenary.nvim",
-  "https://github.com/MunifTanjim/nui.nvim",
-  "https://github.com/nvim-neo-tree/neo-tree.nvim",
-  "https://github.com/nvim-telescope/telescope.nvim",
-  "https://github.com/dmtrKovalenko/fff.nvim",
-})
+for _, package in ipairs({ "nvim-web-devicons", "plenary.nvim", "nui.nvim", "neo-tree.nvim", "telescope.nvim" }) do
+  vim.cmd.packadd(package)
+end
 
 require("nvim-web-devicons").setup()
+vim.fn.mkdir(vim.fn.stdpath("data"), "p")
 
 local function set_neo_tree_root_highlight()
   vim.api.nvim_set_hl(0, "NeoTreeRootName", { link = "NeoTreeNormal" })
@@ -72,9 +68,6 @@ telescope.setup({
   },
 })
 
-vim.cmd.packadd("nvim.undotree")
-vim.keymap.set("n", "<leader>su", "<cmd>Undotree<cr>", { desc = "Undo Tree" })
-
 vim.keymap.set("n", "<leader>/", function()
   require("telescope.builtin").live_grep({ cwd = root() })
 end, { desc = "Grep (git root)" })
@@ -129,6 +122,14 @@ vim.keymap.set("n", "<leader>ft", function()
   })
 end, { desc = "Insert Template" })
 
-local find_files = require("fff").find_files
+local find_files = function()
+  require("telescope.builtin").find_files({ cwd = root() })
+end
+local library = require("config.runtime").fff
+if vim.uv.fs_stat(library) then
+  vim.g.fff = { lazy_sync = true }
+  vim.cmd.packadd("fff.nvim")
+  find_files = require("fff").find_files
+end
 vim.keymap.set("n", "<C-p>", find_files, { desc = "Find Project Files" })
 vim.keymap.set("n", "<leader>ff", find_files, { desc = "Find Project Files" })

@@ -89,17 +89,32 @@ npm-maintain:
     "{{ lookPath "npm" | default "npm" }}" cache verify
     -"{{ lookPath "npm" | default "npm" }}" doctor
 
-# Install Neovim and Tree-sitter support for browsing code
+# Install tools for browsing code in Neovim
 install-nvim:
     #!/bin/sh
     set -eu
     set --
-    for package in neovim:nvim tree-sitter-cli:tree-sitter git:git ripgrep:rg; do
+    for package in neovim:nvim git:git ripgrep:rg; do
         command -v "${package#*:}" >/dev/null 2>&1 || set -- "$@" "${package%:*}"
     done
     [ "$#" -eq 0 ] || "{{ lookPath "/opt/workbrew/bin/brew" | default (lookPath "brew") | default "brew" }}" install "$@"
 
-# Install optional language servers, formatters, notebooks, and images
+# Install pinned Neovim packages from GitHub
+install-nvim-plugins: install-nvim
+    nvim --clean -l "{{ .chezmoi.homeDir }}/.config/nvim/install-runtime.lua" plugins
+
+# Build the pinned Neovim native runtime
+install-nvim-runtime: install-nvim-plugins
+    #!/bin/sh
+    set -eu
+    set --
+    for package in tree-sitter-cli:tree-sitter rustup:rustup; do
+        command -v "${package#*:}" >/dev/null 2>&1 || set -- "$@" "${package%:*}"
+    done
+    [ "$#" -eq 0 ] || "{{ lookPath "/opt/workbrew/bin/brew" | default (lookPath "brew") | default "brew" }}" install "$@"
+    nvim --clean -l "{{ .chezmoi.homeDir }}/.config/nvim/install-runtime.lua"
+
+# Install optional language servers, formatters, notebook conversion, and images
 install-nvim-extras: install-nvim
     #!/bin/bash
     set -eufo pipefail

@@ -1,0 +1,3 @@
+{
+  "excludes": ["**/*.lock*", "**/*-lock.*", "**/npm-shrinkwrap.json"]
+}

@@ -1,3 +1,34 @@
+vim.api.nvim_buf_create_user_command(0, "PreviewImage", function()
+  local buf = vim.api.nvim_get_current_buf()
+  local parser = vim.treesitter.get_parser(buf, "markdown")
+  if not parser then
+    return
+  end
+  local cursor = vim.api.nvim_win_get_cursor(0)
+  local row = cursor[1] - 1
+  local query = vim.treesitter.query.parse("markdown_inline", "(image (link_destination) @path)")
+  parser:parse(true)
+  local inline = parser:children().markdown_inline
+  if inline then
+    for _, tree in ipairs(inline:trees()) do
+      for _, node in query:iter_captures(tree:root(), buf, row, row + 1) do
+        local path = vim.uri_decode(vim.treesitter.get_node_text(node, buf):gsub("^<(.*)>$", "%1"))
+        if not path:match("^[%a][%w+.-]*:") and not vim.startswith(path, "//") then
+          if not vim.startswith(path, "/") then
+            path = vim.fs.joinpath(vim.fn.expand("%:p:h"), path)
+          end
+          if vim.uv.fs_stat(path) then
+            vim.ui.open(path)
+            return
+          end
+        end
+      end
+    end
+  end
+  vim.notify("No local Markdown image on this line", vim.log.levels.WARN)
+end, { desc = "Open a Local Markdown Image" })
+vim.b.undo_ftplugin = (vim.b.undo_ftplugin or "") .. "|delcommand -buffer PreviewImage"
+
 if vim.fn.has("mac") == 0 or vim.fn.executable("clipboard-image") == 0 then
   return
 end
