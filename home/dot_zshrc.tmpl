@@ -1,3 +1,10 @@
+{{- with lookPath "fish" -}}
+if [[ -o login && -o interactive && -n ${REX_BLOCK:-} ]]; then
+    export SHELL={{ . | quote }}
+    exec "$SHELL" --login --interactive
+fi
+
+{{ end -}}
 export PATH="$HOME/.cargo/bin:$HOME/go/bin:$PATH"
 
 {{ template "tmux-session" . }}
