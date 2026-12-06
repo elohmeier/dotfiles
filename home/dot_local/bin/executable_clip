@@ -4,7 +4,7 @@ if [ -n "$WSL_DISTRO_NAME" ]; then
 	exec "$HOME/.local/bin/wl-copy"
 elif [ -n "$TMUX" ]; then
 	exec tmux load-buffer -w -
-elif [ "$(uname)" = Darwin ]; then
+elif [ "$(uname)" = Darwin ] && [ "$TERM_PROGRAM" != rex ]; then
 	exec pbcopy
 elif [ -z "$SSH_TTY" ] && [ -n "$WAYLAND_DISPLAY" ]; then
 	exec wl-copy

@@ -22,5 +22,8 @@ vim.api.nvim_create_user_command("ClipboardHealth", function()
   vim.cmd.checkhealth("vim.provider")
 end, {})
 {{- else -}}
--- Clipboard providers are detected automatically outside WSL.
+-- Rex runs on the Mac but the client may be elsewhere; copy via the terminal.
+if vim.env.TERM_PROGRAM == "rex" then
+  vim.g.clipboard = "osc52"
+end
 {{- end }}
