@@ -1,5 +1,6 @@
 import base64
 import binascii
+import contextlib
 import datetime
 import hashlib
 import os
@@ -8,8 +9,8 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-import rich_click as click
 import questionary
+import rich_click as click
 from rich.console import Console
 from rich.panel import Panel
 
@@ -63,7 +64,7 @@ def run_command(
             f"[bold red]Error: Command not found:[/bold red] {cmd[0]}. Is it installed and in your PATH?"
         )
         sys.exit(1)
-    except Exception:
+    except Exception:  # noqa: BLE001
         console.print(
             f"[bold red]An unexpected error occurred running command:[/bold red] {' '.join(cmd)}"
         )
@@ -107,7 +108,7 @@ def get_kube_secret_value(
         encoded_value = result.stdout.strip()
         if not encoded_value:
             msg = f"Secret '{secret_name}' key '{data_key}' not found or is empty."
-            raise ValueError(msg)  # noqa
+            raise ValueError(msg)
 
         decoded_value = base64.b64decode(encoded_value).decode("utf-8")
         console.print(
@@ -267,8 +268,7 @@ def kubectl_exec_dump(
         console.print(f"  Running pg_dump on pod (writing to {remote_tmp})...")
         dump_result = subprocess.run(
             [*kbase, "exec", pod_name, "--", "bash", "-c", pg_dump_cmd],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             check=True,
             text=False,
         )
@@ -280,8 +280,7 @@ def kubectl_exec_dump(
         # Step 2: Get the file size on the pod for later verification
         size_result = subprocess.run(
             [*kbase, "exec", pod_name, "--", "stat", "-c", "%s", remote_tmp],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             check=True,
             text=True,
         )
@@ -293,8 +292,7 @@ def kubectl_exec_dump(
         cp_src = f"{namespace}/{pod_name}:{remote_tmp}"
         subprocess.run(
             [*kbase, "cp", cp_src, str(temp_path), "--retries=3"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             check=True,
             text=False,
         )
@@ -357,7 +355,7 @@ def kubectl_exec_dump(
             )
         temp_path.unlink(missing_ok=True)
         return False
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[bold red]Unexpected error during database dump:[/bold red] {e}"
         )
@@ -365,15 +363,13 @@ def kubectl_exec_dump(
         return False
     finally:
         # Clean up remote temp file
-        try:
+        with contextlib.suppress(Exception):
             subprocess.run(
                 [*kbase, "exec", pod_name, "--", "rm", "-f", remote_tmp],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
-        except Exception:
-            pass
 
 
 def compute_sha256(file_path: Path) -> str:
@@ -621,7 +617,7 @@ def kubectl_exec_restore(
                 f"[red]Stderr:[/red]\n{e.stderr.decode('utf-8', errors='ignore')}"
             )
         return False
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[bold red]Unexpected error during database restore:[/bold red] {e}"
         )
@@ -654,7 +650,7 @@ def get_kube_contexts(kubeconfig: str | None = None) -> list[str]:
             cmd, check=True, capture_output=True, text=True, suppress_output=True
         )
         return result.stdout.strip().splitlines()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(f"[bold red]Error getting Kubernetes contexts:[/bold red] {e}")
         return []
 
@@ -679,7 +675,7 @@ def get_kube_namespaces(kubeconfig: str, context: str) -> list[str]:
         return [
             ns.replace("namespace/", "") for ns in result.stdout.strip().splitlines()
         ]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[bold red]Error getting namespaces for context '{context}':[/bold red] {e}"
         )
@@ -709,7 +705,7 @@ def get_cnpg_clusters(kubeconfig: str, context: str, namespace: str) -> list[str
             c.replace("cluster.postgresql.cnpg.io/", "")
             for c in result.stdout.strip().splitlines()
         ]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         # It's okay if CNPG CRD isn't installed or no clusters exist, just return empty
         console.print(
             f"[dim]Could not list CNPG clusters in {namespace} (maybe none exist or CRD not installed): {e}[/dim]"
@@ -752,7 +748,7 @@ def get_cnpg_db_info(
         console.print(
             f"[yellow]Warn:[/yellow] Could not extract database name and owner from CNPG cluster '{cluster_name}' spec."
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[yellow]Warn:[/yellow] Error getting database info from CNPG cluster '{cluster_name}': {e}"
         )
@@ -793,7 +789,7 @@ def get_cnpg_secret_name(
         console.print(
             f"[yellow]Warn:[/yellow] Could not extract secret name from CNPG cluster '{cluster_name}' spec."
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[yellow]Warn:[/yellow] Error getting secret name from CNPG cluster '{cluster_name}': {e}"
         )
@@ -829,7 +825,7 @@ def get_cnpg_superuser_secret_name(
         run_command(cmd, check=True, suppress_output=True)  # Just check existence
         console.print(f"  Found superuser secret name: {expected_secret_name}")
         return expected_secret_name
-    except Exception:
+    except Exception:  # noqa: BLE001
         console.print(
             f"[yellow]Warn:[/yellow] Could not find standard CNPG superuser secret '{expected_secret_name}' for cluster '{cluster_name}'."
         )
@@ -868,7 +864,7 @@ def get_cnpg_replica_pod(
                 f"[dim]No replica pods found for CNPG cluster '{cluster_name}'.[/dim]"
             )
             return None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[yellow]Warn:[/yellow] Error getting replica pods for CNPG cluster '{cluster_name}': {e}"
         )
@@ -907,7 +903,7 @@ def get_cnpg_primary_pod(
                 f"[yellow]Warn:[/yellow] No primary pod found for CNPG cluster '{cluster_name}'."
             )
             return None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         console.print(
             f"[yellow]Warn:[/yellow] Error getting primary pod for CNPG cluster '{cluster_name}': {e}"
         )

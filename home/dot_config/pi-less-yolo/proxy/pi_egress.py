@@ -282,9 +282,7 @@ async def resolve_and_guard(host, policy, reason):
 
 def log_line(verdict, target, reason):
     reason = " ".join(str(reason).split())
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%S.%f"
-    )[:-3]
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
     line = f"{stamp}Z {verdict:<6} {target} — {reason}"
     logger.info(line)
     try:
@@ -315,7 +313,7 @@ def _basic_variants(header_value, needle):
 def _flow_has(flow, needle):
     if needle in flow.request.url.encode():
         return True
-    for k, v in flow.request.headers.items():
+    for v in flow.request.headers.values():
         raw = v.encode()
         if needle in raw or _basic_variants(v, needle):
             return True
@@ -479,7 +477,7 @@ class PiEgress:
         request_id = pysecrets.token_hex(8)
         pending_file = os.path.join(PENDING_DIR, request_id)
         decision_file = os.path.join(DECISIONS_DIR, request_id)
-        with open(pending_file, "w", encoding="utf-8") as f:
+        with open(pending_file, "w", encoding="utf-8") as f:  # noqa: ASYNC230
             f.write(f"{host}:{port}\n")
         log_line(
             "ASK",
@@ -502,7 +500,7 @@ class PiEgress:
                     )
 
                 try:
-                    with open(decision_file, encoding="utf-8") as f:
+                    with open(decision_file, encoding="utf-8") as f:  # noqa: ASYNC230
                         decision = f.read().strip()
                 except OSError:
                     continue
@@ -673,7 +671,7 @@ class PiEgress:
                     self._flow_writer = None
                 os.replace(FLOWS_FILE, FLOWS_FILE + ".1")
             if self._flow_writer is None:
-                self._flow_writer = io.FlowWriter(open(FLOWS_FILE, "ab"))
+                self._flow_writer = io.FlowWriter(open(FLOWS_FILE, "ab"))  # noqa: SIM115
             self._flow_writer.add(self.redacted_copy(flow))
             self._flow_writer.fo.flush()
         except OSError as exc:

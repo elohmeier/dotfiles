@@ -184,15 +184,17 @@ def assemble(future: Future[Path], output: TextIO) -> None:
 def parallel_write(parts: Iterable[Part], output: TextIO, jobs: int) -> None:
     # At most two batches per worker are queued or spooled. Workers never wait
     # for other workers or write to the shared output. Errors abort the export.
-    with tempfile.TemporaryDirectory(prefix="ncdu-kondo-parts-") as temporary:
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
-            pending: deque[Future[Path]] = deque()
-            for index, batch in enumerate(batched(parts, 8)):
-                if len(pending) == jobs * 2:
-                    assemble(pending.popleft(), output)
-                pending.append(pool.submit(spool, batch, Path(temporary) / str(index)))
-            for future in pending:
-                assemble(future, output)
+    with (
+        tempfile.TemporaryDirectory(prefix="ncdu-kondo-parts-") as temporary,
+        ThreadPoolExecutor(max_workers=jobs) as pool,
+    ):
+        pending: deque[Future[Path]] = deque()
+        for index, batch in enumerate(batched(parts, 8)):
+            if len(pending) == jobs * 2:
+                assemble(pending.popleft(), output)
+            pending.append(pool.submit(spool, batch, Path(temporary) / str(index)))
+        for future in pending:
+            assemble(future, output)
 
 
 def export(root: Path, candidates: list[Path], output: TextIO, jobs: int = 4) -> None:

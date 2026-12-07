@@ -443,7 +443,7 @@ def test_failed_registration_stops_waiting_command(tmp_path, monkeypatch):
     @contextmanager
     def failed(_):
         raise OSError("authentication agent unavailable")
-        yield  # noqa: B027 -- make this a context manager which fails on entry
+        yield
 
     monkeypatch.setattr(media.subprocess, "Popen", start)
     monkeypatch.setattr(media, "terminal_authentication", failed)

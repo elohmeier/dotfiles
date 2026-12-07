@@ -4,18 +4,17 @@ The small web-handler adapter is tied to the mitmproxy image pinned in Dockerfil
 The underlying live flows remain available for native editing/resume/replay.
 """
 
-import os
 import json
-from pathlib import Path
+import os
 import socket
 import sys
 import time
+from pathlib import Path
 
+from mitmproxy.addons import export
 from mitmproxy.tools import cmdline, main
 from mitmproxy.tools.web import app
 from mitmproxy.tools.web.master import WebMaster
-from mitmproxy.addons import export
-
 from pi_egress import DECISIONS_DIR, PENDING_DIR, STATE_DIR, PiEgress, load_policy
 
 ASSETS = Path(__file__).parent
@@ -26,14 +25,14 @@ def save_context():
     ready = state / "bridge-ready"
     scope = state / "save-scope"
     project = state / "project"
-    return dict(
-        save_scope=scope.read_text().strip() if scope.exists() else "global",
-        project=project.read_text().strip() if project.exists() else "global",
-        can_save=ready.exists() and time.time() - ready.stat().st_mtime < 5,
-        save_error=(state / "save-error").read_text()
+    return {
+        "save_scope": scope.read_text().strip() if scope.exists() else "global",
+        "project": project.read_text().strip() if project.exists() else "global",
+        "can_save": ready.exists() and time.time() - ready.stat().st_mtime < 5,
+        "save_error": (state / "save-error").read_text()
         if (state / "save-error").exists()
         else "",
-    )
+    }
 
 
 class Approvals(app.RequestHandler):
@@ -59,12 +58,12 @@ class Pending(app.RequestHandler):
         for path in sorted(Path(PENDING_DIR).iterdir()):
             if path.is_file() and not (Path(DECISIONS_DIR) / path.name).exists():
                 requests.append(
-                    dict(
-                        id=path.name,
-                        target=path.read_text().strip(),
-                        expires=path.stat().st_mtime + policy.timeout_s,
-                        saving=(Path(STATE_DIR) / "save" / path.name).exists(),
-                    )
+                    {
+                        "id": path.name,
+                        "target": path.read_text().strip(),
+                        "expires": path.stat().st_mtime + policy.timeout_s,
+                        "saving": (Path(STATE_DIR) / "save" / path.name).exists(),
+                    }
                 )
         self.write(
             dict(
@@ -107,11 +106,11 @@ class Decision(app.RequestHandler):
                 raise app.APIError(409, "Save scope changed; refresh and try again")
             queue = Path(STATE_DIR) / "save"
             temporary = queue / f".{request_id}"
-            temporary.write_text(json.dumps(dict(kind=choice, scope=scope)))
+            temporary.write_text(json.dumps({"kind": choice, "scope": scope}))
             temporary.replace(queue / request_id)
         else:
             (Path(DECISIONS_DIR) / request_id).write_text(choice)
-        self.write(dict(ok=True))
+        self.write({"ok": True})
 
 
 class EgressMaster(WebMaster):
@@ -129,18 +128,14 @@ class EgressMaster(WebMaster):
             result["modified"] = flow.modified()
             return result
 
-        setattr(app, "flow_to_json", safe_json)
+        app.flow_to_json = safe_json
         original_flow = app.RequestHandler.flow.fget
-        setattr(
-            app.RequestHandler,
-            "flow",
-            property(
-                lambda handler: (
-                    redact(original_flow(handler))
-                    if handler.request.method == "GET"
-                    else original_flow(handler)
-                )
-            ),
+        app.RequestHandler.flow = property(
+            lambda handler: (
+                redact(original_flow(handler))
+                if handler.request.method == "GET"
+                else original_flow(handler)
+            )
         )
         for name, formatter in export.formats.items():
             export.formats[name] = lambda flow, formatter=formatter: formatter(

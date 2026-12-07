@@ -11,7 +11,7 @@ console = Console()
 
 def run(cmd: str, cwd: str | None = None) -> str:
     return subprocess.run(
-        cmd, shell=True, capture_output=True, text=True, cwd=cwd
+        cmd, shell=True, capture_output=True, text=True, cwd=cwd, check=False
     ).stdout.strip()
 
 

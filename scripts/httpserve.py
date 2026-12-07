@@ -39,7 +39,7 @@ def fbytes(B):
     TB = float(KB**4)  # 1,099,511,627,776
 
     if B < KB:
-        return "{0} {1}".format(B, "Bytes" if 0 == B > 1 else "Byte")
+        return "{} {}".format(B, "Bytes" if 0 == B > 1 else "Byte")
     elif KB <= B < MB:
         return f"{B / KB:.2f} KB"
     elif MB <= B < GB:
@@ -93,7 +93,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         else:
             f.write(b"<strong>Failed!</strong>")
         f.write(info.encode())
-        f.write(('<br><br><a href="%s">' % self.headers["referer"]).encode())
+        f.write(('<br><br><a href="{}">'.format(self.headers["referer"])).encode())
         f.write(b"<button>Back</button></a>\n")
         f.write(b"<hr><small>Powered By: bones7456<br>Check new version ")
         f.write(b'<a href="https://gist.github.com/UniIsland/3346170" target="_blank">')
@@ -134,7 +134,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             line = self.rfile.readline()
             remainbytes -= len(line)
             try:
-                out = open(fn, "wb")
+                out = open(fn, "wb")  # noqa: SIM115
             except OSError:
                 return (
                     False,
@@ -157,7 +157,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                         else:
                             out.write(preline)
                             preline = line
-        return (True, "<br><br>'%s'" % "'<br>'".join(uploaded_files))
+        return (True, "<br><br>'{}'".format("'<br>'".join(uploaded_files)))
 
     def send_head(self):
         """Common code for GET and HEAD commands.
@@ -188,7 +188,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             # Always read in binary mode. Opening files in text mode may cause
             # newline translations, making the actual size of the content
             # transmitted *less* than the content-length!
-            f = open(path, "rb")
+            f = open(path, "rb")  # noqa: SIM115
         except OSError:
             self.send_error(404, "File not found")
             return None
@@ -219,10 +219,10 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         f.write(b"<html>\n")
         f.write(
             (
-                '<meta http-equiv="Content-Type" content="text/html; charset=%s">' % enc
+                f'<meta http-equiv="Content-Type" content="text/html; charset={enc}">'
             ).encode(enc)
         )
-        f.write(("<title>Directory listing for %s</title>\n" % displaypath).encode(enc))
+        f.write((f"<title>Directory listing for {displaypath}</title>\n").encode(enc))
         f.write(b'<style type="text/css">\n')
         f.write(b"* {font-family: Helvetica; font-size: 16px; }\n")
         f.write(b"a { text-decoration: none; }\n")
@@ -241,9 +241,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         f.write(b"table {\n  border-collapse: separate;\n}\n")
         f.write(b"th, td {\n  padding:0px 10px;\n}\n")
         f.write(b"</style>\n")
-        f.write(
-            ("<body>\n<h2>Directory listing for %s</h2>\n" % displaypath).encode(enc)
-        )
+        f.write((f"<body>\n<h2>Directory listing for {displaypath}</h2>\n").encode(enc))
         f.write(b"<hr>\n")
         f.write(b'<form ENCTYPE="multipart/form-data" method="post">')
         f.write(b'<input name="file" type="file" multiple/>')
@@ -287,14 +285,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 # Note: a link to a directory displays with @ and links with /
             f.write(
                 (
-                    '<tr><td><img src="%s" width="24" height="24"></td><td><a href="%s">%s</a></td><td style="text-align:right; font-weight: bold; color:#FF0000">%s</td><td style="text-align:right; font-weight: bold;">%s</td></tr>\n'
-                    % (
-                        dirimage,
-                        urllib.parse.quote(linkname),
-                        html.escape(displayname),
-                        fsize,
-                        created_date,
-                    )
+                    f'<tr><td><img src="{dirimage}" width="24" height="24"></td><td><a href="{urllib.parse.quote(linkname)}">{html.escape(displayname)}</a></td><td style="text-align:right; font-weight: bold; color:#FF0000">{fsize}</td><td style="text-align:right; font-weight: bold;">{created_date}</td></tr>\n'
                 ).encode(enc)
             )
         f.write(b"</table><hr>\n</body>\n</html>\n")
@@ -320,8 +311,8 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         words = [_f for _f in words if _f]
         path = os.getcwd()
         for word in words:
-            drive, word = os.path.splitdrive(word)
-            head, word = os.path.split(word)
+            _drive, word = os.path.splitdrive(word)
+            _head, word = os.path.split(word)
             if word in (os.curdir, os.pardir):
                 continue
             path = os.path.join(path, word)
@@ -351,7 +342,7 @@ class SimpleHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         slow) to look inside the data to make a better guess.
         """
 
-        base, ext = posixpath.splitext(path)
+        _base, ext = posixpath.splitext(path)
         if ext in self.extensions_map:
             return self.extensions_map[ext]
         ext = ext.lower()

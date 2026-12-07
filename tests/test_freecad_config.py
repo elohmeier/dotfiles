@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -29,7 +29,7 @@ def test_toolbar_startup_with_separate_exec_namespaces(monkeypatch):
         / "home/Library/Application Support/FreeCAD/v1-1/Mod/PrusaSlicerBridge/InitGui.py"
     )
     # FreeCAD executes InitGui.py inside a function, with distinct globals/locals.
-    exec(compile(startup.read_text(), str(startup), "exec"), {}, {})
+    exec(compile(startup.read_text(), str(startup), "exec"), {}, {})  # noqa: S102
     gui.Command.createCustomCommand.assert_called_once()
     parameters.GetGroup.return_value.SetString.assert_any_call(
         "Std_Macro_test", "FreeCAD"

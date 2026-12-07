@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import math
 import re
 import time
 
@@ -329,9 +330,9 @@ def _filter_names(names, regex, match):
 
 
 def _infer_type(name):
-    if name.endswith("_bucket") or name.endswith("_sum") or name.endswith("_count"):
+    if name.endswith(("_bucket", "_sum", "_count")):
         return "histogram"
-    if name.endswith("_total") or name.endswith("_created"):
+    if name.endswith(("_total", "_created")):
         return "counter"
     return "gauge"
 
@@ -400,7 +401,7 @@ def _summarize_matrix(result, end_ts):
         for ts, val in values:
             sample_count += 1
             v = float(val)
-            if not (v == v) or v in (float("inf"), float("-inf")):
+            if not math.isfinite(v):
                 continue
             min_v = v if min_v is None else min(min_v, v)
             max_v = v if max_v is None else max(max_v, v)
@@ -875,9 +876,7 @@ def profile_metrics(
             )
             sample_labels = sample_result[0].get("metric", {}) if sample_result else {}
             row["sample_labels"] = sample_labels
-            label_keys = sorted(
-                [key for key in sample_labels.keys() if key != "__name__"]
-            )
+            label_keys = sorted([key for key in sample_labels if key != "__name__"])
             filtered_keys = _filter_label_keys(
                 label_keys, label_mode, label_include, label_exclude
             )

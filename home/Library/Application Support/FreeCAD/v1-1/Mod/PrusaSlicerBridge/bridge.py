@@ -5,10 +5,10 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import re
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 
 import FreeCAD as App
 import FreeCADGui as Gui
@@ -101,7 +101,7 @@ def send_selected(launch: Callable = subprocess.Popen) -> Path:
 def main() -> None:
     try:
         send_selected()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         message = str(exc)
         App.Console.PrintError(f"Send to PrusaSlicer: {message}\n")
         Gui.getMainWindow().statusBar().showMessage(message, 15000)

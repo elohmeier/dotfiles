@@ -123,7 +123,12 @@ def test_backup_history_snapshot_and_restore(tmp_path):
     # A failure leaves the previous successful backup intact.
     last_export = (backup / "tasks.json").read_text()
     env["TASKDATA"] = str(tmp_path / "missing")
-    assert subprocess.run([str(script)], env=env, capture_output=True).returncode != 0
+    assert (
+        subprocess.run(
+            [str(script)], env=env, capture_output=True, check=False
+        ).returncode
+        != 0
+    )
     assert (backup / "tasks.json").read_text() == last_export
 
     restore = tmp_path / "restore"

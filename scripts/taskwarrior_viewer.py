@@ -111,7 +111,9 @@ class Snapshots:
         while not self.stopped.is_set():
             with self.condition:
                 self.condition.wait_for(
-                    lambda: revision != self.revision or self.stopped.is_set(),
+                    lambda revision=revision: (
+                        revision != self.revision or self.stopped.is_set()
+                    ),
                     timeout=POLL_SECONDS,
                 )
                 if self.stopped.is_set():

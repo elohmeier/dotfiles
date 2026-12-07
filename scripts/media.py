@@ -92,6 +92,7 @@ def mountpoint(partition: str) -> Path | None:
         ["findmnt", "--json", "--source", partition, "--output", "TARGET"],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode == 1 and not result.stdout.strip():
         return None
@@ -157,8 +158,10 @@ def run_authenticated(command: list[str]):
             [
                 sys.executable,
                 "-c",
-                "import os,sys; fd=int(sys.argv[1]); ready=os.read(fd,1); os.close(fd); "
-                "sys.exit(1) if ready!=b'1' else os.execvp(sys.argv[2],sys.argv[2:])",
+                (
+                    "import os,sys; fd=int(sys.argv[1]); ready=os.read(fd,1); os.close(fd); "
+                    "sys.exit(1) if ready!=b'1' else os.execvp(sys.argv[2],sys.argv[2:])"
+                ),
                 str(read_fd),
                 *command,
             ],
@@ -189,6 +192,7 @@ def polkit_authorized() -> bool:
                 *("--action-id", "org.freedesktop.udisks2.filesystem-mount"),
             ],
             capture_output=True,
+            check=False,
         ).returncode
         == 0
     )
@@ -199,6 +203,7 @@ def docker_root() -> bool:
         ["docker", "info", "--format", "{{.SecurityOptions}}"],
         capture_output=True,
         text=True,
+        check=False,
     )
     return daemon.returncode == 0 and "rootless" not in daemon.stdout
 

@@ -117,7 +117,7 @@ def test_periodic_export_recovers_missed_events(database, monkeypatch):
 
 
 def test_failed_export_preserves_snapshot_and_recovers(live, monkeypatch):
-    snapshots, http = live
+    _snapshots, http = live
     original = http.get("/api/tasks").json
     export = viewer.task
 

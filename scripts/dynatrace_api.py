@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
@@ -50,7 +50,7 @@ def endpoint_path(config: Config, endpoint: str, cluster: bool = False) -> str:
     if endpoint.startswith(("http://", "https://")):
         raise click.ClickException("pass an API path, not a full URL")
     endpoint = f"/{endpoint.lstrip('/')}"
-    if endpoint.startswith("/e/") or cluster or endpoint.startswith("/api/cluster/"):
+    if endpoint.startswith(("/e/", "/api/cluster/")) or cluster:
         return endpoint
     if config.environment_id and endpoint.startswith(("/api/", "/ui/", "/oauth2/")):
         return f"/e/{config.environment_id}{endpoint}"

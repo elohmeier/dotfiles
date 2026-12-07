@@ -15,7 +15,6 @@ from pathlib import Path
 import rich_click as click
 from flask import Flask, request
 
-
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024  # 2GB max upload size
 
@@ -175,7 +174,7 @@ def local(zip_file: Path, profile: str, no_launch: bool) -> None:
 def server(profile: str, port: int, no_launch: bool) -> None:
     from waitress import serve
 
-    global _profile_name, _launch_chrome  # noqa: PLW0603
+    global _profile_name, _launch_chrome
 
     _profile_name = profile
     _launch_chrome = not no_launch

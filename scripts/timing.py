@@ -19,9 +19,11 @@ def notify(title: str, message: str) -> None:
             [
                 "osascript",
                 "-e",
-                "on run argv\n"
-                "display notification (item 2 of argv) with title (item 1 of argv)\n"
-                "end run",
+                (
+                    "on run argv\n"
+                    "display notification (item 2 of argv) with title (item 1 of argv)\n"
+                    "end run"
+                ),
                 title,
                 message,
             ],

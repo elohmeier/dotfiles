@@ -6,6 +6,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -57,7 +58,7 @@ def alert_rule_path(namespace: str, name: str | None = None) -> str:
 
 
 def load_document(path: str) -> Any:
-    raw = sys.stdin.read() if path == "-" else open(path, encoding="utf-8").read()
+    raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
@@ -175,7 +176,9 @@ def elasticsearch_alert_query(
     if model.get("hide") is True:
         raise ValueError(f"Elasticsearch expression {ref_id!r} is hidden")
     if not isinstance(model.get("query", ""), str):
-        raise ValueError(f"Elasticsearch expression {ref_id!r} has no string query")
+        raise ValueError(  # noqa: TRY004
+            f"Elasticsearch expression {ref_id!r} has no string query"
+        )
 
     bucket_aggs = model.get("bucketAggs", [])
     term_fields: list[str] = []
@@ -255,9 +258,11 @@ def build_elasticsearch_explore_link(query: ElasticsearchAlertQuery) -> str:
     parts.extend(
         (
             f"{{{{ $panes := printf {go_template_string(panes_format)} $query $from $to }}}}",
-            f"{ELASTICSEARCH_EXPLORE_LINK_LABEL} "
-            "{{ externalURL }}explore?schemaVersion=1&panes="
-            "{{ $panes | urlquery }}&orgId=1",
+            (
+                f"{ELASTICSEARCH_EXPLORE_LINK_LABEL} "
+                "{{ externalURL }}explore?schemaVersion=1&panes="
+                "{{ $panes | urlquery }}&orgId=1"
+            ),
             ELASTICSEARCH_EXPLORE_LINK_END,
         )
     )

@@ -107,7 +107,7 @@ def _clone_repo(
     if dry_run:
         return f"Would run: {' '.join(command)}", name
 
-    result = subprocess.run(command, capture_output=not verbose, text=True)
+    result = subprocess.run(command, capture_output=not verbose, text=True, check=False)
     return result.returncode == 0, name
 
 
@@ -191,6 +191,7 @@ def main(
                     result = subprocess.run(
                         ["ghq", "get", "--update", "--no-recursive", ssh_url],
                         capture_output=not verbose,
+                        check=False,
                     )
                     if result.returncode != 0:
                         failed.append(name)

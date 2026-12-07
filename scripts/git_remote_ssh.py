@@ -13,6 +13,7 @@ def main(remote: str):
         ["git", "remote", "get-url", remote],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode != 0:
         raise SystemExit(f"Remote '{remote}' not found")

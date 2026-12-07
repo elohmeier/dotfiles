@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import rich_click as click
 import requests
+import rich_click as click
 import yaml
 from requests.auth import HTTPBasicAuth
 
@@ -33,8 +33,7 @@ def parse_cluster_input(cluster_input: str) -> tuple[str, str]:
     cluster_input = cluster_input.split(":")[0]  # Remove port
 
     # Remove 'api.' prefix if present
-    if cluster_input.startswith("api."):
-        cluster_input = cluster_input[4:]
+    cluster_input = cluster_input.removeprefix("api.")
 
     # Split into parts
     parts = cluster_input.split(".", 1)
@@ -201,10 +200,7 @@ def main(
     """
 
     # Parse cluster input
-    try:
-        cluster_name, domain = parse_cluster_input(cluster)
-    except click.ClickException:
-        raise
+    cluster_name, domain = parse_cluster_input(cluster)
 
     # Get username
     if not user:

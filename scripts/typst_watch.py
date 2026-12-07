@@ -111,6 +111,7 @@ def compile_and_display(typ_path: Path, png_pattern: Path) -> None:
         [TYPST_BIN, "compile", "--format", "png", str(typ_path), str(png_pattern)],
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode:
         sys.stdout.write(

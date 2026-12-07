@@ -7,11 +7,11 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
@@ -87,7 +87,7 @@ def test_recording_rotation_and_disable(tmp_path, monkeypatch):
     flow.request.path = "/second"
     addon._record(flow)
     with path.open("rb") as file:
-        assert list(io.FlowReader(file).stream())[0].id == flow.id
+        assert next(iter(io.FlowReader(file).stream())).id == flow.id
     assert (tmp_path / "flows.mitm.1").is_file()
     before = path.read_bytes()
     policy.record = False
@@ -120,6 +120,7 @@ def test_record_boolean_and_mount_isolation(tmp_path, record):
         ],
         env=env,
         capture_output=True,
+        check=False,
     )
     assert result.returncode != 0
     assert b"exposes proxy state" in result.stderr
@@ -380,26 +381,33 @@ secure.serve_forever()
                         "import socket; socket.create_connection(('127.0.0.1',8000)).close()",
                     ],
                     capture_output=True,
+                    check=False,
                 ).returncode
                 == 0
             )
         )
-        yield dict(
-            state=state,
-            name=name,
-            upstream=upstream,
-            client=client,
-            curl=curl,
-            placeholder=placeholder,
-            env=env,
-        )
+        yield {
+            "state": state,
+            "name": name,
+            "upstream": upstream,
+            "client": client,
+            "curl": curl,
+            "placeholder": placeholder,
+            "env": env,
+        }
         client.close()
     finally:
         for container in (upstream, proxy):
-            subprocess.run(["docker", "rm", "-f", container], capture_output=True)
+            subprocess.run(
+                ["docker", "rm", "-f", container], capture_output=True, check=False
+            )
         for network in (name + "-internal", name + "-external"):
-            subprocess.run(["docker", "network", "rm", network], capture_output=True)
-        subprocess.run(["docker", "image", "rm", trusted_image], capture_output=True)
+            subprocess.run(
+                ["docker", "network", "rm", network], capture_output=True, check=False
+            )
+        subprocess.run(
+            ["docker", "image", "rm", trusted_image], capture_output=True, check=False
+        )
 
 
 def test_web_approval_and_https_recording(live):
@@ -633,6 +641,7 @@ def test_internal_network_cannot_reach_web(live):
             "http://10.225.0.2:8081/egress",
         ],
         capture_output=True,
+        check=False,
     )
     assert result.returncode != 0
     external_ip = run(
@@ -710,7 +719,7 @@ def test_two_project_proxies_and_project_browser_save(live, tmp_path):
                 PI_PROXY_IMAGE=live["env"]["PI_PROXY_IMAGE"],
                 DOCKER_CMD="docker",
             )
-            contexts.append(dict(root=root, name=name, state=state, env=env))
+            contexts.append({"root": root, "name": name, "state": state, "env": env})
             run(
                 "bash",
                 "-c",
@@ -761,6 +770,7 @@ def test_two_project_proxies_and_project_browser_save(live, tmp_path):
                         "import socket; socket.create_connection(('127.0.0.1',8000)).close()",
                     ],
                     capture_output=True,
+                    check=False,
                 ).returncode
                 == 0
             )
@@ -848,10 +858,14 @@ def test_two_project_proxies_and_project_browser_save(live, tmp_path):
         )
         assert run("docker", "inspect", "-f", "{{.Id}}", a["name"] + "-proxy") == before
     finally:
-        subprocess.run(["docker", "rm", "-f", upstream], capture_output=True)
+        subprocess.run(
+            ["docker", "rm", "-f", upstream], capture_output=True, check=False
+        )
         for ctx in contexts:
             subprocess.run(
-                ["docker", "rm", "-f", ctx["name"] + "-proxy"], capture_output=True
+                ["docker", "rm", "-f", ctx["name"] + "-proxy"],
+                capture_output=True,
+                check=False,
             )
             subprocess.run(
                 [
@@ -862,4 +876,5 @@ def test_two_project_proxies_and_project_browser_save(live, tmp_path):
                     ctx["name"] + "-external",
                 ],
                 capture_output=True,
+                check=False,
             )

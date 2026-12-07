@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import questionary
 import rich_click as click
@@ -37,8 +37,8 @@ def _fetch_all_users(session, url):
 
 
 def _days_ago(iso_str):
-    dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-    return (datetime.now(timezone.utc) - dt).days
+    dt = datetime.fromisoformat(iso_str)
+    return (datetime.now(UTC) - dt).days
 
 
 def _users_table(users, title="Users"):
