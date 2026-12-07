@@ -55,6 +55,7 @@ def setup(tmp_path):
         script_path.write_text(source)
         return subprocess.run(
             ["bash" if script.endswith("ssh.sh") else "sh", str(script_path)],
+            check=False,
             input="n\n",
             env={**env, **overrides},
             text=True,
@@ -184,7 +185,7 @@ def test_tpm_recipes_are_available_on_linux_without_installed_tools(tmp_path, pl
     if not chezmoi or not just:
         pytest.skip("chezmoi and just are required for recipe validation")
     config = tmp_path / "chezmoi.toml"
-    config.write_text('[data]\nforgejoURL = ""\nwoodpeckerURL = ""\n')
+    config.write_text('[data]\nforgejoURL = ""\n')
     result = subprocess.run(
         [
             chezmoi,
