@@ -8,19 +8,18 @@ for _, path in ipairs(vim.opt.runtimepath:get()) do
     paths[#paths + 1] = path
   end
 end
-paths[#paths + 1] = config .. "/after"
 vim.opt.runtimepath = paths
 vim.opt.packpath = { runtime }
 
 local provisioned = require("config.runtime")
 if provisioned.has_packages then
   vim.opt.packpath:append(provisioned.packages)
-  if vim.uv.fs_stat(provisioned.bundle .. "/parser") then
-    table.insert(paths, 2, provisioned.bundle)
-    table.insert(paths, 3, provisioned.packages .. "/pack/dotfiles/opt/nvim-treesitter/runtime")
-    vim.opt.runtimepath = paths
-  end
 end
+if vim.uv.fs_stat(provisioned.bundle .. "/parser") then
+  paths[#paths + 1] = provisioned.bundle
+end
+paths[#paths + 1] = config .. "/after"
+vim.opt.runtimepath = paths
 
 vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"

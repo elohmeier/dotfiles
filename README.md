@@ -190,7 +190,8 @@ and installs the dprint WASM files pinned in
 [`runtime-lock.json`](home/dot_config/nvim/runtime-lock.json). This step needs a
 C compiler, curl, tar, Tree-sitter CLI, and Rustup. Restart Neovim after setup.
 Before the native build, file picking uses Telescope and syntax uses bundled
-parsers.
+parsers. Neovim loads the additional [Tree-sitter queries](home/dot_config/nvim/queries/README.md)
+from the dotfiles and uses Tree-sitter indentation for Svelte and Nix.
 
 `djust install-nvim-extras` adds language servers, formatters, and Jupytext.
 Format-on-save uses installed formatters and falls back to an
