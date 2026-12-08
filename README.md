@@ -184,6 +184,9 @@ commands already in `PATH`. After applying the dotfiles, run
 `djust install-nvim-plugins` to install the pinned GitHub packages from
 [`plugins-lock.json`](home/dot_config/nvim/plugins-lock.json). The themes,
 common surround commands, and Jupytext integration live in the dotfiles.
+The Git gutter compares the buffer with the index. Use `<leader>ghp` to preview
+a hunk, `<leader>ghb` for line blame, and `<leader>ghd` for a side-by-side diff.
+Use `<leader>gg` to stage or discard saved changes in LazyGit.
 
 `djust install-nvim-runtime` also builds the Tree-sitter parsers and FFF library
 and installs the dprint WASM files pinned in

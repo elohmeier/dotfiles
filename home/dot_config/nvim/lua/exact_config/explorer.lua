@@ -288,7 +288,7 @@ api.nvim_create_autocmd({ "BufWritePost", "FocusGained", "TabEnter" }, {
 })
 api.nvim_create_autocmd("User", {
   group = group,
-  pattern = "GitSignsChanged",
+  pattern = "LazyGitClosed",
   callback = refresh_current_git,
 })
 

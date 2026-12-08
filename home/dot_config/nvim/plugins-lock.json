@@ -6,9 +6,5 @@
   "fff.nvim": {
     "sha256": "3b8b8486c41ba2dbbfba42880f90e737895c85181511a24fcdd0448496bf38eb",
     "url": "https://codeload.github.com/dmtrKovalenko/fff.nvim/tar.gz/d84c0a10cd5ea23285cb5575fa90179f51710f99"
-  },
-  "gitsigns.nvim": {
-    "sha256": "66735aaa27fc52bcafc107341b90a117c2099d9cc3920abe2180263cf42efb14",
-    "url": "https://codeload.github.com/lewis6991/gitsigns.nvim/tar.gz/5be654f2232c10ddcad19c1607a67b6b4b78fc29"
   }
 }
