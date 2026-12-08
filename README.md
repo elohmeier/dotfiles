@@ -192,13 +192,16 @@ C compiler, curl, tar, Tree-sitter CLI, and Rustup. Restart Neovim after setup.
 Before the native build, file picking uses Telescope and syntax uses bundled
 parsers.
 
-`djust install-nvim-extras` adds language servers, formatters, Jupytext, and
-ImageMagick. Format-on-save uses installed formatters and falls back to an
+`djust install-nvim-extras` adds language servers, formatters, and Jupytext.
+Format-on-save uses installed formatters and falls back to an
 attached language server. Neovim passes its approved local WASM plugins to
 dprint and uses standalone project JSON or JSONC settings where available.
-Markdown renders local images inline in Kitty-compatible terminals.
-`:PreviewImage` also opens the local image on the current line. Use
-`jj resolve --tool :editor` to edit marked conflicts. Run `chezmoi apply` after
+
+`:PreviewImage` displays a local PNG linked on the current Markdown line in a
+floating window. It requires Neovim 0.13 or later and a terminal with Kitty
+graphics support. Press `q` or `Esc` to close it.
+
+Use `jj resolve --tool :editor` to edit marked conflicts. Run `chezmoi apply` after
 installing extras to enable Git's notebook diff settings. The basic Neovim
 setup is also included in `djust install-extras`.
 

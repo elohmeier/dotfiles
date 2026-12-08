@@ -114,7 +114,7 @@ install-nvim-runtime: install-nvim-plugins
     [ "$#" -eq 0 ] || "{{ lookPath "/opt/workbrew/bin/brew" | default (lookPath "brew") | default "brew" }}" install "$@"
     nvim --clean -l "{{ .chezmoi.homeDir }}/.config/nvim/install-runtime.lua"
 
-# Install optional language servers, formatters, notebook conversion, and images
+# Install optional language servers, formatters, and notebook conversion
 install-nvim-extras: install-nvim
     #!/bin/bash
     set -eufo pipefail
@@ -132,7 +132,6 @@ install-nvim-extras: install-nvim
     brew "hashicorp/tap/packer"
     brew "helm"
     brew "helm-ls"
-    brew "imagemagick"
     brew "lazygit"
     brew "libxml2"
     brew "lua-language-server"
