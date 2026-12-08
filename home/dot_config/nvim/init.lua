@@ -1,9 +1,9 @@
 local config = vim.fn.stdpath("config")
 local runtime = vim.env.VIMRUNTIME
-local prefix = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(runtime)))
+local prefix = vim.fn.resolve(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(runtime))))
 local paths = { config, runtime }
 for _, path in ipairs(vim.opt.runtimepath:get()) do
-  local relative = vim.fs.relpath(prefix, path)
+  local relative = vim.fs.relpath(prefix, vim.fn.resolve(path))
   if relative and relative:match("^lib[^/]*/.*nvim$") then
     paths[#paths + 1] = path
   end

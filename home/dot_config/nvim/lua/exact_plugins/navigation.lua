@@ -68,6 +68,12 @@ telescope.setup({
   },
 })
 
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("config.picker_completion", { clear = true }),
+  pattern = { "TelescopePrompt", "fff_input" },
+  command = "setlocal noautocomplete",
+})
+
 vim.keymap.set("n", "<leader>/", function()
   require("telescope.builtin").live_grep({ cwd = root() })
 end, { desc = "Grep (git root)" })
