@@ -1,3 +1,4 @@
+local start = require("config.start")
 local dir = vim.fn.stdpath("state") .. "/sessions"
 vim.fn.mkdir(dir, "p")
 vim.opt.sessionoptions = { "blank", "buffers", "curdir", "folds", "tabpages", "winsize" }
@@ -32,7 +33,9 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
   callback = function()
     timer:close()
     autosave()
-    save(dir .. "/last.vim")
+    if not start.is_idle() then
+      save(dir .. "/last.vim")
+    end
   end,
 })
 
