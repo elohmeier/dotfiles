@@ -10,13 +10,5 @@
   "gitsigns.nvim": {
     "sha256": "66735aaa27fc52bcafc107341b90a117c2099d9cc3920abe2180263cf42efb14",
     "url": "https://codeload.github.com/lewis6991/gitsigns.nvim/tar.gz/5be654f2232c10ddcad19c1607a67b6b4b78fc29"
-  },
-  "plenary.nvim": {
-    "sha256": "d9e7562417b49f4c9c0bf6f7edeb1d798665d967dbfaad428b893c28f36478ba",
-    "url": "https://codeload.github.com/nvim-lua/plenary.nvim/tar.gz/74b06c6c75e4eeb3108ec01852001636d85a932b"
-  },
-  "telescope.nvim": {
-    "sha256": "eafbb8b10f5b0bc4e55c4e654b24e17ef9372e3bcff4a04788a62d15cebfec2d",
-    "url": "https://codeload.github.com/nvim-telescope/telescope.nvim/tar.gz/40aedd8a68c78a656a10a8d62d80c54af59420fb"
   }
 }

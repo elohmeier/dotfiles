@@ -19,10 +19,20 @@ if require("config.runtime").has_packages then
   vim.keymap.set("n", "<leader>ghu", "<cmd>Gitsigns undo_stage_hunk<cr>", { desc = "Undo Stage Hunk" })
 end
 
-vim.api.nvim_create_user_command("LazyGit", function()
+vim.api.nvim_create_user_command("LazyGit", function(args)
+  if vim.fn.executable("lazygit") == 0 then
+    vim.notify("LazyGit is unavailable", vim.log.levels.WARN)
+    return
+  end
+  local cwd = require("config.explorer").root()
+  local command = { "lazygit" }
+  if args.args ~= "" then
+    command[2] = args.args
+  end
   vim.cmd.tabnew()
   local buf = vim.api.nvim_get_current_buf()
-  vim.fn.jobstart({ "lazygit" }, {
+  vim.fn.jobstart(command, {
+    cwd = cwd,
     term = true,
     on_exit = function(_, code)
       if code == 0 then
@@ -31,5 +41,5 @@ vim.api.nvim_create_user_command("LazyGit", function()
     end,
   })
   vim.cmd.startinsert()
-end, { desc = "Open LazyGit in a terminal tab" })
+end, { nargs = "?", desc = "Open LazyGit in a terminal tab" })
 vim.keymap.set("n", "<leader>gg", "<cmd>LazyGit<cr>", { desc = "Open LazyGit" })

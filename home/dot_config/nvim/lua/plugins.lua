@@ -6,7 +6,7 @@ vim.keymap.set("n", "<leader>su", "<cmd>Undotree<cr>", { desc = "Undo Tree" })
 require("plugins.treesitter")
 require("plugins.editing")
 require("plugins.git")
+require("config.navigation")
 if require("config.runtime").has_packages then
-  require("plugins.navigation")
   require("plugins.formatting")
 end
