@@ -1367,7 +1367,7 @@ def browse_options(function: Any) -> Any:
         click.option(
             "--scope",
             type=click.Choice(["directory", "repo", "branch", "all"]),
-            default="directory",
+            default="all",
             show_default=True,
         ),
         click.option("--agent", type=click.Choice(["claude", "pi", "codex", "agy"])),

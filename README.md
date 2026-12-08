@@ -343,7 +343,9 @@ the original shell and directory, just like `tempe`.
 ### Agent sessions
 
 `agent-session` searches Claude Code, Pi, Codex and Antigravity CLI (`agy`)
-sessions across host and sandbox stores. Run it without arguments for the fzf picker, with a transcript preview,
+sessions across host and sandbox stores. The picker, `list` and `search` include
+all directories by default. Use `--scope directory` for the current directory.
+Run it without arguments for the fzf picker, with a transcript preview,
 first prompt, latest reply and matching message. Enter opens the resume, preview,
 fork and copy actions. In the picker, Ctrl-D selects the current directory,
 Ctrl-G the repository (including worktrees), Ctrl-B the recorded branch and
@@ -355,8 +357,8 @@ also matches prefixes.
 ```sh
 agent-session
 agent-session --scope repo --query 'migration agent:pi'
-agent-session list --all
-agent-session search 'flaky test' --scope repo --json
+agent-session list
+agent-session search 'flaky test' --json
 agent-session show claude:host:<id-prefix>
 agent-session show pi:<id-prefix> --start -10 --tools --json
 agent-session fork pi:<id-prefix> --resume
