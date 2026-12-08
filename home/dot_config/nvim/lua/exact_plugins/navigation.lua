@@ -1,63 +1,14 @@
-for _, package in ipairs({ "nvim-web-devicons", "plenary.nvim", "nui.nvim", "neo-tree.nvim", "telescope.nvim" }) do
+package.preload["nvim-web-devicons"] = function()
+  return require("config.icons")
+end
+
+for _, package in ipairs({ "plenary.nvim", "telescope.nvim" }) do
   vim.cmd.packadd(package)
 end
 
-require("nvim-web-devicons").setup()
 vim.fn.mkdir(vim.fn.stdpath("data"), "p")
 
-local function set_neo_tree_root_highlight()
-  vim.api.nvim_set_hl(0, "NeoTreeRootName", { link = "NeoTreeNormal" })
-end
-
-set_neo_tree_root_highlight()
-vim.api.nvim_create_autocmd("ColorScheme", {
-  group = vim.api.nvim_create_augroup("config.neo_tree_highlights", { clear = true }),
-  callback = set_neo_tree_root_highlight,
-})
-
-require("neo-tree").setup({
-  sources = { "filesystem", "buffers", "git_status", "document_symbols" },
-  filesystem = {
-    bind_to_cwd = false,
-    follow_current_file = { enabled = true },
-    use_libuv_file_watcher = true,
-    filtered_items = {
-      hide_by_name = {
-        "__pycache__",
-        "dprint.json",
-        "dump.rdb",
-        "node_modules",
-        "uv.lock",
-        "vendor",
-      },
-      hide_by_pattern = { "*.dvc" },
-      hide_gitignored = false,
-      hide_dotfiles = true,
-    },
-  },
-  default_component_configs = {
-    symlink_target = { enabled = true },
-  },
-})
-
-local function root()
-  return vim.fs.root(0, ".git") or vim.fn.getcwd()
-end
-
-local function explorer(lhs, source, dir, desc)
-  vim.keymap.set("n", lhs, function()
-    require("neo-tree.command").execute({ action = "focus", source = source, position = "left", dir = dir and dir() })
-  end, { desc = desc })
-end
-explorer("<leader>fe", "filesystem", vim.fn.getcwd, "Files (cwd)")
-explorer("<leader>fE", "filesystem", root, "Files (git root)")
-explorer("<leader>f.", "filesystem", function()
-  return vim.fn.expand("%:p:h")
-end, "Files (current directory)")
-explorer("<leader>ge", "git_status", nil, "Git Explorer")
-explorer("<leader>be", "buffers", nil, "Buffer Explorer")
-explorer("<leader>se", "document_symbols", nil, "Document Symbols Explorer")
-
+local root = require("config.explorer").root
 local telescope = require("telescope")
 local actions = require("telescope.actions")
 
@@ -96,6 +47,9 @@ vim.keymap.set("n", "<leader>sm", "<cmd>Telescope marks<cr>", { desc = "Jump to 
 vim.keymap.set("n", "<leader>so", "<cmd>Telescope vim_options<cr>", { desc = "Options" })
 vim.keymap.set("n", "<leader>sR", "<cmd>Telescope resume<cr>", { desc = "Resume" })
 vim.keymap.set("n", "<leader>fs", "<cmd>Telescope lsp_document_symbols<cr>", { desc = "Document symbols" })
+vim.keymap.set("n", "<leader>be", "<leader>fb", { desc = "Buffers", remap = true })
+vim.keymap.set("n", "<leader>ge", "<leader>gs", { desc = "Git status", remap = true })
+vim.keymap.set("n", "<leader>se", "<leader>fs", { desc = "Document symbols", remap = true })
 vim.keymap.set("n", "<C-j>", "<cmd>Telescope lsp_references<cr>", { desc = "References" })
 vim.keymap.set("n", "<leader>sd", "<cmd>Telescope diagnostics bufnr=0<cr>", { desc = "Document diagnostics" })
 vim.keymap.set("n", "<leader>st", function()

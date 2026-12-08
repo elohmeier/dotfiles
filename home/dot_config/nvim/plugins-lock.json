@@ -11,18 +11,6 @@
     "sha256": "66735aaa27fc52bcafc107341b90a117c2099d9cc3920abe2180263cf42efb14",
     "url": "https://codeload.github.com/lewis6991/gitsigns.nvim/tar.gz/5be654f2232c10ddcad19c1607a67b6b4b78fc29"
   },
-  "neo-tree.nvim": {
-    "sha256": "1d89b54cc0a2f39955336e19806deeb511146af66fe6d947059387ca85ea77b7",
-    "url": "https://codeload.github.com/nvim-neo-tree/neo-tree.nvim/tar.gz/1e1cdbf3c5c580669ae7777aab49456772d8d7bf"
-  },
-  "nui.nvim": {
-    "sha256": "06c5fef8af450928e62f93f8fecb015b14084e0c6d9b83b52352b09a9611f018",
-    "url": "https://codeload.github.com/MunifTanjim/nui.nvim/tar.gz/10fc361835c856ba4233ef5ea135b919bf3dce97"
-  },
-  "nvim-web-devicons": {
-    "sha256": "051e5145d51bc4b8faeb722dce17033f50714fc894b5fe0a7e2b8c9b59f4e802",
-    "url": "https://codeload.github.com/nvim-tree/nvim-web-devicons/tar.gz/ec309a0eaff6ea967e58c275996155ab5c16938d"
-  },
   "plenary.nvim": {
     "sha256": "d9e7562417b49f4c9c0bf6f7edeb1d798665d967dbfaad428b893c28f36478ba",
     "url": "https://codeload.github.com/nvim-lua/plenary.nvim/tar.gz/74b06c6c75e4eeb3108ec01852001636d85a932b"
