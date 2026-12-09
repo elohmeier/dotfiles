@@ -204,6 +204,38 @@ def info(ctx, path: str) -> None:
 
 @cli.command()
 @click.argument("path")
+@click.option(
+    "-p", "--platform", envvar="CYBERPASS_PLATFORM", required=True, help="Platform ID."
+)
+@click.pass_context
+def insert(ctx, path: str, platform: str) -> None:
+    """Create PATH (SAFE/USER@ADDRESS) with a manually managed password."""
+    path = path.strip("/")
+    safe, name = path.split("/", 1)
+    user, address = name.rsplit("@", 1)
+    password = click.prompt(
+        f"Password for {path}", hide_input=True, confirmation_prompt=True
+    )
+    body = {
+        "name": name,
+        "safeName": safe,
+        "platformId": platform,
+        "userName": user,
+        "address": address,
+        "secretType": "password",
+        "secret": password,
+        "secretManagement": {
+            "automaticManagementEnabled": False,
+            "manualManagementReason": "No Reason",
+        },
+    }
+    account = _api(ctx, "/Accounts", method="POST", json=body)
+    PATHS_CACHE.write_text(json.dumps(_paths(ctx) | {path: account["id"]}))
+    click.echo(f"Created {path}.", err=True)
+
+
+@cli.command()
+@click.argument("path")
 @reason_option
 @click.pass_context
 def edit(ctx, path: str, reason: str | None) -> None:
