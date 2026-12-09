@@ -81,6 +81,12 @@ sh "$(chezmoi source-path)/../scripts/bootstrap.sh"
 
 Subsequent updates use `chezmoi update` or `chezmoi apply` as usual.
 
+### Secure Enclave SSH on macOS
+
+Run `djust setup-se-ssh` to create the Touch ID and no-prompt keys and update
+`~/.ssh/config`. To also register the no-prompt key on GitHub, sign in with `gh`
+and run `djust setup-se-ssh --github`.
+
 ### TPM-backed SSH on Linux
 
 On a Linux machine with TPM 2.0 and a systemd user session:
