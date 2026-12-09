@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import rich_click as click
@@ -47,14 +48,18 @@ def _api(ctx, path: str, **kw):
     return resp.json() if resp.content else None
 
 
-def _refresh(ctx) -> dict[str, str]:
-    paths, offset = {}, 0
+def _accounts(ctx):
+    offset = 0
     while True:
         page = _api(ctx, "/Accounts", params={"limit": 1000, "offset": offset})["value"]
-        paths |= {f"{a['safeName']}/{a['name']}": a["id"] for a in page}
+        yield from page
         offset += len(page)
         if len(page) < 1000:
             break
+
+
+def _refresh(ctx) -> dict[str, str]:
+    paths = {f"{a['safeName']}/{a['name']}": a["id"] for a in _accounts(ctx)}
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     PATHS_CACHE.write_text(json.dumps(paths))
     return paths
@@ -159,6 +164,21 @@ def find(ctx, names: tuple[str, ...]) -> None:
         f"Search Terms: {' '.join(names)}",
         [p for p in _refresh(ctx) if any(t in p.lower() for t in terms)],
     )
+
+
+@cli.command()
+@click.pass_context
+def platforms(ctx) -> None:
+    """List active platforms and how many visible accounts use each platform."""
+    used = Counter(a["platformId"] for a in _accounts(ctx))
+    try:
+        resp = _api(ctx, "/Platforms", params={"Active": "true"})
+        active = {p["general"]["id"] for p in resp["Platforms"]}
+    except click.ClickException as e:
+        active = set()
+        click.echo(e.message, err=True)
+    for pid in sorted(active | used.keys(), key=str.lower):
+        click.echo(f"{pid}\t{used[pid]}\t{'active' if pid in active else ''}")
 
 
 reason_option = click.option(
