@@ -190,6 +190,20 @@ def show(ctx, path: str, clip: bool, reason: str | None) -> None:
 
 @cli.command()
 @click.argument("path")
+@click.pass_context
+def info(ctx, path: str) -> None:
+    """Print account metadata of PATH and your safe permissions as JSON (no secret)."""
+    account = _api(ctx, f"/Accounts/{_account_id(ctx, path)}")
+    try:
+        member = _api(ctx, f"/Safes/{account['safeName']}/Members/{ctx.obj['user']}")
+        account["safeMemberPermissions"] = member["permissions"]
+    except click.ClickException as e:
+        account["safeMemberPermissions"] = e.message
+    click.echo(json.dumps(account, indent=2))
+
+
+@cli.command()
+@click.argument("path")
 @reason_option
 @click.pass_context
 def edit(ctx, path: str, reason: str | None) -> None:
