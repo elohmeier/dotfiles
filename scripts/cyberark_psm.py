@@ -690,7 +690,7 @@ def connect(
     resp = session.post(connect_url, json=body)
     if not resp.ok:
         raise click.ClickException(
-            f"PSM connect failed: {resp.status_code} {resp.reason}"
+            f"PSM connect failed: {resp.status_code} {resp.reason} {resp.text[:500]}"
         )
     data = resp.json()
 
