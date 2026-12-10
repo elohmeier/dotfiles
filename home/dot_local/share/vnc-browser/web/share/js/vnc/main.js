@@ -78,6 +78,28 @@ export function main() {
 		}
 	}
 
+	function getHiDpiScale() {
+		const mode = tools.radio.getValue("vnc-hidpi-mode");
+		if (mode === "1") return 1;
+		if (mode === "2") return 2;
+		return Math.min(window.devicePixelRatio || 1, 2);
+	}
+
+	function patchRemoteResize(client) {
+		client._requestRemoteResize = function() {
+			clearTimeout(this._resizeTimeout);
+			this._resizeTimeout = null;
+			if (!this._resizeSession || this._viewOnly || !this._supportsSetDesktopSize) {
+				return;
+			}
+			const size = this._screenSize();
+			const s = getHiDpiScale();
+			const w = Math.max(320, Math.floor(size.w * s));
+			const h = Math.max(240, Math.floor(size.h * s));
+			RFB.messages.setDesktopSize(this._sock, w, h, this._screenID, this._screenFlags);
+		};
+	}
+
 	function applyViewportMode() {
 		if (!rfb) return;
 		const mode = tools.radio.getValue("vnc-resize-mode");
@@ -120,6 +142,7 @@ export function main() {
 		setStatus("connecting", "Connecting...");
 
 		rfb = new RFB(elScreen, wsUrl(), {shared: true});
+		patchRemoteResize(rfb);
 		rfb.background = "#000000";
 		applyRfbSettings();
 
@@ -158,7 +181,8 @@ export function main() {
 	function updateResolution() {
 		const canvas = elScreen.querySelector("canvas");
 		if (connected && canvas && canvas.width > 0) {
-			setStatus("connected", `${canvas.width}x${canvas.height}`);
+			const s = getHiDpiScale();
+			setStatus("connected", `${canvas.width}x${canvas.height}${s > 1 ? ` (${s}x)` : ""}`);
 		}
 	}
 
@@ -184,11 +208,27 @@ export function main() {
 		applyViewportMode();
 	}, false);
 
+	const savedHiDpi = tools.storage.get("vnc.hidpi_mode", "2");
+	tools.radio.clickValue("vnc-hidpi-mode", savedHiDpi);
+	tools.radio.setOnClick("vnc-hidpi-mode", () => {
+		tools.storage.set("vnc.hidpi_mode", tools.radio.getValue("vnc-hidpi-mode"));
+		if (rfb) rfb._requestRemoteResize();
+		updateResolution();
+	}, false);
+
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener("resize", () => {
+			if (rfb && rfb.resizeSession) {
+				rfb._requestRemoteResize();
+			}
+		});
+	}
+
 	tools.config.bindSimpleSwitch($("vnc-viewonly-switch"), "vnc.viewonly", "", false, applyRfbSettings);
 	tools.config.bindSimpleSwitch($("vnc-dot-switch"), "vnc.dot_cursor", "", false, applyRfbSettings);
 	tools.config.bindSimpleSwitch($("vnc-drag-switch"), "vnc.drag_viewport", "", false, applyViewportMode);
 
-	tools.storage.bindSimpleSlider($("vnc-quality-slider"), "vnc.quality", 0, 9, 1, 6, (v) => {
+	tools.storage.bindSimpleSlider($("vnc-quality-slider"), "vnc.quality", 0, 9, 1, 8, (v) => {
 		$("vnc-quality-value").innerText = v;
 		if (rfb) rfb.qualityLevel = v;
 	});

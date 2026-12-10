@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # vnc-browser up|status|url|cdp|ab|down — Xvnc :99 + real Google Chrome in a distrobox, shared over HTTPS.
 # Drive it from the host: vnc-browser ab open <url>  (or: agent-browser --cdp 9224 --session vnc ...)
-# Env: DISPLAY_NUM=99 SCREEN=1440x900 WEB_PORT=6085 HTTPS_PORT=6080 CDP_PORT=9224 PROFILE_DIR=... CHROME_LANG=de
+# Env: DISPLAY_NUM=99 SCREEN=2560x1600 CHROME_SCALE=2 WEB_PORT=6085 HTTPS_PORT=6080 CDP_PORT=9224 PROFILE_DIR=... CHROME_LANG=de
 set -euo pipefail
 
 BOX=vnc-browser
 D="${DISPLAY_NUM:-99}"
-SCREEN="${SCREEN:-1440x900}"
+SCREEN="${SCREEN:-2560x1600}"
 SCREEN="${SCREEN%x24}"
+CHROME_SCALE="${CHROME_SCALE:-2}"
 WEB_PORT="${WEB_PORT:-6085}"
 HTTPS_PORT="${HTTPS_PORT:-6080}"
 CDP_PORT="${CDP_PORT:-9224}"
@@ -75,6 +76,7 @@ up() {
     start chrome env DISPLAY=":$D" google-chrome \
       --user-data-dir="$PROFILE_DIR" \
       --remote-debugging-port="$CDP_PORT" \
+      --force-device-scale-factor="$CHROME_SCALE" \
       --lang="$CHROME_LANG" \
       --no-first-run --no-default-browser-check --start-maximized
   }

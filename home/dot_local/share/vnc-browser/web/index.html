@@ -6,7 +6,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <title>vnc-browser</title>
     <link rel="icon" type="image/svg+xml" href="share/svg/favicon.svg">
     <link rel="stylesheet" href="share/css/vars.css">
@@ -98,6 +98,19 @@
               </td>
             </tr>
             <tr>
+              <td>HiDPI scale:</td>
+              <td>
+                <div class="radio-box">
+                  <input type="radio" id="vnc-hidpi-mode-2" name="vnc-hidpi-mode" value="2" checked>
+                  <label for="vnc-hidpi-mode-2">2x</label>
+                  <input type="radio" id="vnc-hidpi-mode-auto" name="vnc-hidpi-mode" value="auto">
+                  <label for="vnc-hidpi-mode-auto">Auto</label>
+                  <input type="radio" id="vnc-hidpi-mode-1" name="vnc-hidpi-mode" value="1">
+                  <label for="vnc-hidpi-mode-1">1x</label>
+                </div>
+              </td>
+            </tr>
+            <tr>
               <td>View-only (watch agent):</td>
               <td>
                 <div class="switch-box">
@@ -132,7 +145,7 @@
               <table class="kv">
                 <tr>
                   <td>JPEG quality:</td>
-                  <td class="slider"><table><td class="slider-inner"><input type="range" id="vnc-quality-slider"></td><td class="slider-value" id="vnc-quality-value">6</td></table></td>
+                  <td class="slider"><table><td class="slider-inner"><input type="range" id="vnc-quality-slider"></td><td class="slider-value" id="vnc-quality-value">8</td></table></td>
                 </tr>
                 <tr>
                   <td>Compression:</td>

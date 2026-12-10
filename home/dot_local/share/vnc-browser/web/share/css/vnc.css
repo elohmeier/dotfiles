@@ -1,3 +1,12 @@
+html, body {
+	height: 100dvh;
+	overflow: hidden;
+}
+
+div.window.window-full-tab {
+	height: 100dvh !important;
+}
+
 #vnc-screen {
 	width: 100%;
 	height: 100%;
@@ -10,6 +19,10 @@
 	width: 100% !important;
 	height: 100% !important;
 	background: #000 !important;
+}
+
+#vnc-screen canvas {
+	image-rendering: auto;
 }
 
 #vnc-mobile-input {
@@ -71,6 +84,7 @@
 		overflow-x: auto;
 		-webkit-overflow-scrolling: touch;
 		box-sizing: border-box;
+		padding-bottom: max(20px, env(safe-area-inset-bottom)) !important;
 	}
 	div#keyboard-mobile {
 		zoom: 0.95 !important;
