@@ -54,15 +54,25 @@ EOF'
 prepare_web() {
   mkdir -p "$RUN/web"
   ln -sfn "$UI_DIR/index.html" "$RUN/web/index.html"
+  ln -sfn "$UI_DIR/manifest.webmanifest" "$RUN/web/manifest.webmanifest"
   ln -sfn "$UI_DIR/share" "$RUN/web/share"
   ln -sfn /usr/share/novnc/core "$RUN/web/core"
   ln -sfn /usr/share/novnc/vendor "$RUN/web/vendor"
+}
+
+prepare_wm() {
+  cat >"$RUN/fluxbox.init" <<'EOF'
+session.screen0.toolbar.visible: false
+session.screen0.defaultDeco: NONE
+session.screen0.workspaces: 1
+EOF
 }
 
 up() {
   mkdir -p "$RUN" "$PROFILE_DIR"
   ensure_box
   prepare_web
+  prepare_wm
   # Start only what is missing: restarting Xvnc would kill Chrome.
   ok_xvnc || {
     rm -f "$SOCK" "/tmp/.X$D-lock" "/tmp/.X11-unix/X$D"
@@ -70,7 +80,7 @@ up() {
       -rfbport -1 -localhost -rfbunixpath "$SOCK" -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize
   }
   for _ in {1..20}; do [[ -S $SOCK && -e "/tmp/.X11-unix/X$D" ]] && break; sleep 0.2; done
-  ok_wm || start wm fluxbox -display ":$D"
+  ok_wm || start wm fluxbox -display ":$D" -rc "$RUN/fluxbox.init"
   ok_chrome || {
     rm -f "$PROFILE_DIR"/Singleton*
     start chrome env DISPLAY=":$D" google-chrome \

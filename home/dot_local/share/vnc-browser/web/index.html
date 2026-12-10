@@ -7,7 +7,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="vnc-browser">
+    <meta name="theme-color" content="#202225">
     <title>vnc-browser</title>
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="share/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="share/svg/favicon.svg">
     <link rel="stylesheet" href="share/css/vars.css">
     <link rel="stylesheet" href="share/css/main.css">
@@ -107,6 +114,19 @@
                   <label for="vnc-hidpi-mode-auto">Auto</label>
                   <input type="radio" id="vnc-hidpi-mode-1" name="vnc-hidpi-mode" value="1">
                   <label for="vnc-hidpi-mode-1">1x</label>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td>Touch mode:</td>
+              <td>
+                <div class="radio-box">
+                  <input type="radio" id="vnc-touch-mode-scroll" name="vnc-touch-mode" value="scroll" checked>
+                  <label for="vnc-touch-mode-scroll">Scroll</label>
+                  <input type="radio" id="vnc-touch-mode-trackpad" name="vnc-touch-mode" value="trackpad">
+                  <label for="vnc-touch-mode-trackpad">Pad</label>
+                  <input type="radio" id="vnc-touch-mode-drag" name="vnc-touch-mode" value="drag">
+                  <label for="vnc-touch-mode-drag">Drag</label>
                 </div>
               </td>
             </tr>
@@ -1378,13 +1398,17 @@
       </div>
     </div>
 
-    <div class="hidden window window-elegant" id="mouse-window" data-wm-window-always-on-top data-wm-window-save-position data-wm-window-always-on-screen data-wm-window-show-centered>
+    <div class="hidden window window-elegant" id="mouse-window" data-wm-window-always-on-top data-wm-window-save-position data-wm-window-always-on-screen>
       <div class="window-header">
         <div class="window-grab">Mouse</div>
         <div class="window-buttons">
+          <button class="hidden" id="vnc-zoom-reset-button" title="Reset pinch zoom">1.0x</button>
+          <button id="vnc-touch-mode-button" title="Switch touch mode (Scroll / Trackpad / Drag)">Scroll</button>
           <button class="hidden" id="mouse-window-navbar-button" data-wm-navbar-show data-wm-on-full-tab></button>
           <button id="mouse-window-keyboard-button" title="Toggle on-screen keyboard"><img class="led-gray" src="share/svg/led-hid-keyboard.svg"></button>
-          <button id="mouse-window-mobile-kb-button" data-vnc-mobile-kb title="Mobile native keyboard">IME</button><button data-wm-window-close></button>
+          <button id="mouse-window-mobile-kb-button" data-vnc-mobile-kb title="Mobile native keyboard">IME</button>
+          <button id="mouse-window-collapse-button" title="Toggle mouse buttons">&#9662;</button>
+          <button data-wm-window-close></button>
         </div>
       </div>
       <div class="keypad" id="mouse-buttons" align="center">

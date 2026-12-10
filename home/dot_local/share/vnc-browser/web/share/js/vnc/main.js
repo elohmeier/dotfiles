@@ -7,8 +7,11 @@ import {checkBrowser} from "../bb.js";
 import {wm, initWindowManager} from "../wm.js";
 import {Keypad} from "../keypad.js";
 import {codeToKeysym, charToKeysym} from "./keymap.js";
+import {TouchController} from "./touch.js";
 
 const MOUSE_MASKS = {left: 1, middle: 2, right: 4, up: 8, down: 16};
+const TOUCH_MODES = ["scroll", "trackpad", "drag"];
+const TOUCH_LABELS = {scroll: "Scroll", trackpad: "Pad", drag: "Drag"};
 
 function sleep(ms) {
 	return new Promise((r) => setTimeout(r, ms));
@@ -18,6 +21,7 @@ export function main() {
 	if (!checkBrowser("kvm/x-desktop.css", "kvm/x-mobile.css")) {
 		return;
 	}
+	document.documentElement.classList.add(tools.browser.is_mobile ? "vnc-mobile" : "vnc-desktop");
 
 	tools.radio.clickValue("page-ui-type-radio", tools.storage.get("page.ui.type", "auto"));
 	tools.radio.setOnClick("page-ui-type-radio", function() {
@@ -151,6 +155,7 @@ export function main() {
 			setStatus("connected", "Connected");
 			applyRfbSettings();
 			updateResolution();
+			touchCtrl.syncMode();
 		});
 
 		rfb.addEventListener("disconnect", (ev) => {
@@ -261,13 +266,67 @@ export function main() {
 		}
 	});
 
+	// ---- Touch Controller (Scroll / Trackpad / Drag + Local Pinch-Zoom + Tap Ripples) ----
+	const elTouchBtn = $("vnc-touch-mode-button");
+	const elZoomResetBtn = $("vnc-zoom-reset-button");
+	const elMouseWin = $("mouse-window");
+	const elCollapseBtn = $("mouse-window-collapse-button");
+
+	const touchCtrl = TouchController({
+		elScreen,
+		getRfb: () => rfb,
+		isConnected: () => connected,
+		getMode: () => tools.radio.getValue("vnc-touch-mode") || "scroll",
+		onZoomChange: (z) => {
+			const zoomed = z > 1.02;
+			elZoomResetBtn.classList.toggle("hidden", !zoomed);
+			if (zoomed) {
+				elZoomResetBtn.textContent = `${z.toFixed(1)}x \u2715`;
+			}
+		},
+	});
+
+	function setTouchMode(mode) {
+		if (!TOUCH_MODES.includes(mode)) mode = "scroll";
+		tools.storage.set("vnc.touch_mode", mode);
+		tools.radio.clickValue("vnc-touch-mode", mode);
+		elTouchBtn.textContent = TOUCH_LABELS[mode];
+		touchCtrl.syncMode();
+	}
+
+	setTouchMode(tools.storage.get("vnc.touch_mode", "scroll"));
+	tools.radio.setOnClick("vnc-touch-mode", () => {
+		setTouchMode(tools.radio.getValue("vnc-touch-mode"));
+	}, false);
+	tools.el.setOnClick(elTouchBtn, () => {
+		const cur = tools.radio.getValue("vnc-touch-mode") || "scroll";
+		setTouchMode(TOUCH_MODES[(TOUCH_MODES.indexOf(cur) + 1) % TOUCH_MODES.length]);
+	});
+	tools.el.setOnClick(elZoomResetBtn, () => touchCtrl.resetZoom());
+
+	function setDockCollapsed(collapsed) {
+		tools.storage.set("vnc.dock_collapsed", collapsed ? "1" : "0");
+		elMouseWin.classList.toggle("vnc-dock-collapsed", collapsed);
+		elCollapseBtn.innerHTML = collapsed ? "&#9652;" : "&#9662;";
+	}
+	if (tools.browser.is_mobile) {
+		setDockCollapsed(tools.storage.get("vnc.dock_collapsed", "1") === "1");
+	}
+	tools.el.setOnClick(elCollapseBtn, () => {
+		setDockCollapsed(!elMouseWin.classList.contains("vnc-dock-collapsed"));
+	});
+
 	// ---- OSD Mouse (PiKVM Keypad -> noVNC RFB pointer button) ----
 	const mouseKeypad = new Keypad($("mouse-buttons"), (btn, state) => {
 		if (!rfb || !connected) return;
 		const mask = MOUSE_MASKS[btn];
 		if (!mask) return;
-		const pos = rfb._mousePos || {x: 0, y: 0};
-		rfb._handleMouseButton(pos.x, pos.y, state, mask);
+		if (tools.browser.is_mobile) {
+			touchCtrl.sendButton(mask, state);
+		} else {
+			const pos = rfb._mousePos || {x: 0, y: 0};
+			rfb._handleMouseButton(pos.x, pos.y, state, mask);
+		}
 	});
 
 	tools.el.setOnClick($("hid-reset-button"), () => {
@@ -400,14 +459,23 @@ export function main() {
 	});
 
 	// ---- Native Mobile Keyboard (allows phone IME + password-manager autofill) ----
+	let composing = false;
 	function focusMobileInput() {
 		elMobileInput.value = "";
-		elMobileInput.focus();
+		elMobileInput.focus({preventScroll: true});
 	}
 	for (const el of $$$("[data-vnc-mobile-kb]")) {
 		tools.el.setOnClick(el, focusMobileInput);
 	}
-	elMobileInput.addEventListener("input", () => {
+	elMobileInput.addEventListener("compositionstart", () => { composing = true; });
+	elMobileInput.addEventListener("compositionend", () => {
+		composing = false;
+		const val = elMobileInput.value;
+		elMobileInput.value = "";
+		if (val) typeText(val);
+	});
+	elMobileInput.addEventListener("input", (ev) => {
+		if (composing || ev.isComposing) return;
 		const val = elMobileInput.value;
 		elMobileInput.value = "";
 		if (val) typeText(val);
