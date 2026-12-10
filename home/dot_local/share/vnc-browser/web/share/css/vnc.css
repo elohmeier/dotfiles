@@ -1,0 +1,78 @@
+#vnc-screen {
+	width: 100%;
+	height: 100%;
+	background: #000;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#vnc-screen > div {
+	width: 100% !important;
+	height: 100% !important;
+	background: #000 !important;
+}
+
+#vnc-mobile-input {
+	position: fixed;
+	top: -100px;
+	left: -100px;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+	font-size: 16px;
+}
+
+#text-menu textarea {
+	width: 100%;
+	min-height: 72px;
+	resize: vertical;
+	box-sizing: border-box;
+}
+
+#vnc-remote-clipboard {
+	min-height: 44px;
+}
+
+.vnc-brand {
+	font-weight: 700;
+	letter-spacing: 0.02em;
+	padding: 0 4px;
+	color: var(--cs-navbar-default-fg);
+}
+
+#mouse-window-mobile-kb-button {
+	font-size: 11px;
+	padding: 0 6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	#mouse-window-mobile-kb-button {
+		display: none;
+	}
+}
+
+@media (max-width: 640px) {
+	div#system-menu {
+		min-width: 92vw;
+		max-width: 96vw;
+	}
+	div#text-menu {
+		width: 92vw !important;
+		max-width: 96vw;
+	}
+	div#shortcuts-menu {
+		width: 92vw !important;
+		max-width: 96vw;
+	}
+	ul#navbar li .menu-item {
+		padding: 0 8px;
+	}
+	div#keyboard-window {
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		box-sizing: border-box;
+	}
+	div#keyboard-mobile {
+		zoom: 0.95 !important;
+	}
+}

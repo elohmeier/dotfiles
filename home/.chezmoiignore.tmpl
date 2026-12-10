@@ -91,6 +91,7 @@ Library/LaunchAgents/de.enno.age-plugin-se-agent.plist
 
 {{ if not (lookPath "distrobox") }}
 .local/bin/vnc-browser
+.local/share/vnc-browser/**
 {{- end }}
 
 {{ if not (lookPath "tmux") }}

@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<!--
+  VNC Browser Web UI — reuses PiKVM KVMD UI components (GPLv3, Copyright 2018-2024 Maxim Devaev)
+  wired to noVNC RFB core (MPL 2.0).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>vnc-browser</title>
+    <link rel="icon" type="image/svg+xml" href="share/svg/favicon.svg">
+    <link rel="stylesheet" href="share/css/vars.css">
+    <link rel="stylesheet" href="share/css/main.css">
+    <link rel="stylesheet" href="share/css/navbar.css">
+    <link rel="stylesheet" href="share/css/window.css">
+    <link rel="stylesheet" href="share/css/modal.css">
+    <link rel="stylesheet" href="share/css/led.css">
+    <link rel="stylesheet" href="share/css/slider.css">
+    <link rel="stylesheet" href="share/css/switch.css">
+    <link rel="stylesheet" href="share/css/radio.css">
+    <link rel="stylesheet" href="share/css/keypad.css">
+    <link rel="stylesheet" href="share/css/kvm/stream.css">
+    <link rel="stylesheet" href="share/css/kvm/system.css">
+    <link rel="stylesheet" href="share/css/kvm/keyboard.css">
+    <link rel="stylesheet" href="share/css/vnc.css">
+    <script type="module">
+      import {main} from "./share/js/vnc/main.js";
+      main();
+    </script>
+  </head>
+  <body class="body-no-select">
+    <input id="vnc-mobile-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <button class="hidden" id="navbar-show-button" data-wm-navbar-show data-wm-on-full-tab></button>
+    <ul id="navbar">
+      <li class="left">
+        <div class="menu-item"><span class="vnc-brand">vnc-browser</span></div>
+      </li>
+      <div class="hidden" id="navbar-stream-info" data-wm-on-full-tab>
+        <li class="left">
+          <div class="menu-item"><div id="stream-info">Connecting...</div></div>
+        </li>
+      </div>
+      <div class="hidden" data-wm-on-full-tab>
+        <li class="right">
+          <div class="menu-item">
+            <button data-wm-navbar-close style="width: 50px; height: 30px;"></button>
+            <button data-wm-normalize style="width: 30px; height: 30px;"></button>
+          </div>
+        </li>
+      </div>
+
+      <li class="right" id="system-dropdown">
+        <div class="menu-item menu-button" href="#">
+          <img class="led-gray" id="link-led" src="share/svg/led-link.svg">
+          <img class="led-gray" id="stream-led" src="share/svg/led-video.svg">
+          <img class="led-gray" id="hid-keyboard-led" src="share/svg/led-hid-keyboard.svg">
+          <img class="led-gray" id="hid-mouse-led" src="share/svg/led-hid-mouse.svg">
+          <span>System</span>
+        </div>
+        <div class="hidden menu" id="system-menu">
+          <table class="kv">
+            <tr>
+              <td>Interface style:</td>
+              <td>
+                <div class="radio-box">
+                  <input type="radio" id="page-ui-type-radio-auto" name="page-ui-type-radio" value="auto" checked>
+                  <label for="page-ui-type-radio-auto">Auto</label>
+                  <input type="radio" id="page-ui-type-radio-desktop" name="page-ui-type-radio" value="desktop">
+                  <label for="page-ui-type-radio-desktop">Desktop</label>
+                  <input type="radio" id="page-ui-type-radio-mobile" name="page-ui-type-radio" value="mobile">
+                  <label for="page-ui-type-radio-mobile">Mobile</label>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td>Full-tab by default:</td>
+              <td>
+                <div class="switch-box">
+                  <input type="checkbox" id="page-full-tab-stream-switch" checked>
+                  <label for="page-full-tab-stream-switch"><span class="switch-inner"></span><span class="switch"></span></label>
+                </div>
+              </td>
+            </tr>
+          </table>
+          <hr>
+          <table class="kv">
+            <tr>
+              <td>Viewport mode:</td>
+              <td>
+                <div class="radio-box">
+                  <input type="radio" id="vnc-resize-mode-remote" name="vnc-resize-mode" value="remote" checked>
+                  <label for="vnc-resize-mode-remote">Resize</label>
+                  <input type="radio" id="vnc-resize-mode-scale" name="vnc-resize-mode" value="scale">
+                  <label for="vnc-resize-mode-scale">Scale</label>
+                  <input type="radio" id="vnc-resize-mode-none" name="vnc-resize-mode" value="none">
+                  <label for="vnc-resize-mode-none">1:1</label>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td>View-only (watch agent):</td>
+              <td>
+                <div class="switch-box">
+                  <input type="checkbox" id="vnc-viewonly-switch">
+                  <label for="vnc-viewonly-switch"><span class="switch-inner"></span><span class="switch"></span></label>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td>Show local dot cursor:</td>
+              <td>
+                <div class="switch-box">
+                  <input type="checkbox" id="vnc-dot-switch">
+                  <label for="vnc-dot-switch"><span class="switch-inner"></span><span class="switch"></span></label>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td>Pan viewport (1:1 mode):</td>
+              <td>
+                <div class="switch-box">
+                  <input type="checkbox" id="vnc-drag-switch">
+                  <label for="vnc-drag-switch"><span class="switch-inner"></span><span class="switch"></span></label>
+                </div>
+              </td>
+            </tr>
+          </table>
+          <hr>
+          <details>
+            <summary>VNC quality &amp; compression</summary>
+            <div class="spoiler">
+              <table class="kv">
+                <tr>
+                  <td>JPEG quality:</td>
+                  <td class="slider"><table><td class="slider-inner"><input type="range" id="vnc-quality-slider"></td><td class="slider-value" id="vnc-quality-value">6</td></table></td>
+                </tr>
+                <tr>
+                  <td>Compression:</td>
+                  <td class="slider"><table><td class="slider-inner"><input type="range" id="vnc-compression-slider"></td><td class="slider-value" id="vnc-compression-value">2</td></table></td>
+                </tr>
+              </table>
+            </div>
+          </details>
+          <hr>
+          <div class="buttons">
+            <div class="buttons-row">
+              <button class="row33" data-wm-menu-force-hide data-wm-window-show="stream-window">&bull; Stream</button>
+              <button class="row33" id="stream-screenshot-button" data-wm-menu-force-hide>&bull; Screenshot</button>
+              <button class="row33" id="vnc-reconnect-button" data-wm-menu-force-hide>Reconnect</button>
+            </div>
+            <hr>
+            <div class="buttons-row">
+              <button class="row33" data-wm-menu-force-hide data-wm-window-show="keyboard-window">&bull; Keyboard</button>
+              <button class="row33" data-wm-menu-force-hide data-wm-window-show="mouse-window">&bull; Mouse</button>
+              <button class="row33" id="hid-reset-button">Release keys</button>
+            </div>
+            <hr>
+            <div class="buttons-row">
+              <button class="row100" data-wm-menu-force-hide data-vnc-mobile-kb>&bull; Native Mobile Keyboard (IME / Autofill)</button>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="right" id="text-dropdown">
+        <div class="menu-item menu-button" href="#"><span>Text</span></div>
+        <div class="hidden menu" id="text-menu" style="width: 360px">
+          <div class="text">
+            <b>Paste / Type text</b><br>
+            <sub>Type sends keypresses; Paste syncs UTF-8 clipboard + Ctrl+V</sub>
+          </div>
+          <hr>
+          <div class="text" style="margin-right: 12px">
+            <textarea id="hid-pak-text" data-wm-menu-focus placeholder="Enter or paste text here (Ctrl+Enter to type)"></textarea>
+          </div>
+          <div class="buttons">
+            <div class="buttons-row">
+              <button class="row33" id="hid-pak-button" data-wm-menu-force-hide title="Ctrl+Enter">&bull; Type</button>
+              <button class="row33" id="vnc-clip-paste-button" data-wm-menu-force-hide title="Push to clipboard and send Ctrl+V">&bull; Paste</button>
+              <button class="row33" id="vnc-clip-push-button" data-wm-menu-force-hide title="Copy to remote clipboard only">Set Clip</button>
+            </div>
+            <hr>
+            <div class="buttons-row">
+              <button class="row100" id="vnc-clip-from-local-button" data-wm-menu-force-hide>&bull; Paste directly from local clipboard</button>
+            </div>
+          </div>
+          <table class="kv">
+            <tr>
+              <td>Key delay:</td>
+              <td class="slider"><table><td class="slider-inner"><input type="range" id="hid-pak-delay-slider"></td><td class="slider-value" id="hid-pak-delay-value">10 ms</td></table></td>
+            </tr>
+            <tr>
+              <td>Hide input text:</td>
+              <td>
+                <div class="switch-box">
+                  <input type="checkbox" id="hid-pak-secure-switch">
+                  <label for="hid-pak-secure-switch"><span class="switch-inner"></span><span class="switch"></span></label>
+                </div>
+              </td>
+            </tr>
+          </table>
+          <hr>
+          <div class="text">
+            <b>Remote clipboard</b>
+          </div>
+          <div class="text" style="margin-right: 12px">
+            <textarea id="vnc-remote-clipboard" readonly placeholder="Text copied inside Chrome appears here"></textarea>
+          </div>
+          <div class="buttons">
+            <div class="buttons-row">
+              <button class="row100" id="vnc-clip-copy-remote-button" data-wm-menu-force-hide>&bull; Copy to local clipboard</button>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="right" id="shortcuts-dropdown">
+        <div class="menu-item menu-button" href="#"><span>Shortcuts</span></div>
+        <div class="hidden menu" id="shortcuts-menu">
+          <div class="text">
+            <b>Browser shortcuts</b><br>
+            <sub>Also see <i>System &rarr; Keyboard / Mouse</i></sub>
+          </div>
+          <div class="buttons">
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyL">&bull; Ctrl+L (URL)</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyT">&bull; Ctrl+T (New Tab)</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyW">&bull; Ctrl+W (Close)</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft ShiftLeft KeyT">&bull; Reopen Tab</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyR">&bull; Ctrl+R (Reload)</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft ShiftLeft KeyR">&bull; Hard Reload</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="AltLeft ArrowLeft">&bull; Alt+&larr; (Back)</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="AltLeft ArrowRight">&bull; Alt+&rarr; (Forward)</button>
+            </div>
+            <hr>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyA">&bull; Ctrl+A</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyC">&bull; Ctrl+C</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyV">&bull; Ctrl+V</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyZ">&bull; Ctrl+Z</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft Tab">&bull; Next Tab</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft ShiftLeft Tab">&bull; Prev Tab</button>
+            </div>
+            <div class="buttons-row">
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="ControlLeft KeyF">&bull; Ctrl+F (Find)</button>
+              <button class="row50" data-wm-menu-force-hide data-vnc-shortcut="F12">&bull; F12 (DevTools)</button>
+            </div>
+            <hr>
+            <div class="buttons-row">
+              <button class="row33" data-wm-menu-force-hide data-vnc-shortcut="Escape">Esc</button>
+              <button class="row33" data-wm-menu-force-hide data-vnc-shortcut="Tab">Tab</button>
+              <button class="row33" data-wm-menu-force-hide data-vnc-shortcut="Enter">Enter</button>
+            </div>
+          </div>
+        </div>
+      </li>
+    </ul>
+
+    <div class="hidden window window-elegant window-resizable" id="stream-window" data-wm-window-show-maximized data-wm-organize-hook>
+      <div class="window-header" id="stream-window-header">
+        <div class="window-grab" id="stream-window-title">Chrome VNC</div>
+        <div class="window-buttons">
+          <button data-wm-window-set-full-screen></button>
+          <button data-wm-window-set-full-tab></button>
+          <button data-wm-window-set-original></button>
+          <button data-wm-window-set-maximized></button>
+          <button data-wm-window-close></button>
+        </div>
+      </div>
+      <div class="stream-box-offline" id="stream-box">
+        <div id="vnc-screen"></div>
+      </div>
+    </div>
+
+    <div class="hidden window" id="keyboard-window" data-wm-window-show-centered>
+      <div class="window-header" id="keyboard-window-header">
+        <div class="window-grab">Keyboard</div>
+        <div class="window-buttons">
+          <button data-wm-window-set-original></button>
+          <button data-wm-window-close></button>
+        </div>
+      </div>
+      <div class="keypad" id="keyboard-desktop" align="center">
+        <div class="keypad-block">
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Escape">
+                  <div class="label">Esc
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty " style="width:24px">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F1">
+                  <div class="label">F1
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F2">
+                  <div class="label">F2
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F3">
+                  <div class="label">F3
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F4">
+                  <div class="label">F4
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="empty " style="width:10px">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F5">
+                  <div class="label">F5
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F6">
+                  <div class="label">F6
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F7">
+                  <div class="label">F7
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F8">
+                  <div class="label">F8
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="empty " style="width:10px">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F9">
+                  <div class="label">F9
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F10">
+                  <div class="label">F10
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F11">
+                  <div class="label">F11
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="F12">
+                  <div class="label">F12
+                  </div>
+                </div>
+          </div>
+          <hr>
+          <div class="keypad-row">
+                <div class="key " data-keypad-code="Backquote">
+                  <div class="label">~<br>`
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit1">
+                  <div class="label">!<br>1
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit2">
+                  <div class="label">@<br>2
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit3">
+                  <div class="label">#<br>3
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit4">
+                  <div class="label">$<br>4
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit5">
+                  <div class="label">%<br>5
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit6">
+                  <div class="label">^<br>6
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit7">
+                  <div class="label">&amp;<br>7
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit8">
+                  <div class="label">*<br>8
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit9">
+                  <div class="label">(<br>9
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit0">
+                  <div class="label">)<br>0
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Minus">
+                  <div class="label">_<br>-
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Equal">
+                  <div class="label">+<br>=
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-1 right" data-keypad-code="Backspace">
+                  <div class="label">&#8612;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-1 left" data-keypad-code="Tab">
+                  <div class="label">&#8676;<br>&#8677;
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyQ">
+                  <div class="label">Q
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyW">
+                  <div class="label">W
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyE">
+                  <div class="label">E
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyR">
+                  <div class="label">R
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyT">
+                  <div class="label">T
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyY">
+                  <div class="label">Y
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyU">
+                  <div class="label">U
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyI">
+                  <div class="label">I
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyO">
+                  <div class="label">O
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyP">
+                  <div class="label">P
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="BracketLeft">
+                  <div class="label">{<br>[
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="BracketRight">
+                  <div class="label">}<br>]
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Backslash">
+                  <div class="label">|<br>&bsol;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-2 left small" data-keypad-code="CapsLock">
+                  <div class="label"><img class="inline-lamp-small hid-keyboard-caps-led led-gray" src="share/svg/led-square.svg"><br> Caps Lock
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyA">
+                  <div class="label">A
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyS">
+                  <div class="label">S
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyD">
+                  <div class="label">D
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyF">
+                  <div class="label">F
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyG">
+                  <div class="label">G
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyH">
+                  <div class="label">H
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyJ">
+                  <div class="label">J
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyK">
+                  <div class="label">K
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyL">
+                  <div class="label">L
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Semicolon">
+                  <div class="label">:<br>;
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Quote">
+                  <div class="label">"<br>'
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-2 right small" data-keypad-code="Enter">
+                  <div class="label">Enter<br>&crarr;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-3 left small" data-keypad-code="ShiftLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Shift
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyZ">
+                  <div class="label">Z
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyX">
+                  <div class="label">X
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyC">
+                  <div class="label">C
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyV">
+                  <div class="label">V
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyB">
+                  <div class="label">B
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyN">
+                  <div class="label">N
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyM">
+                  <div class="label">M
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Comma">
+                  <div class="label">&lt;<br>,
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Period">
+                  <div class="label">&gt;<br>.
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Slash">
+                  <div class="label">?<br>/
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-3 right small" data-keypad-code="ShiftRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Shift
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-1 left small" data-keypad-code="ControlLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Ctrl
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-1 left small" data-keypad-code="MetaLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Win
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-1 left small" data-keypad-code="AltLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Alt
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-4" data-keypad-code="Space">
+                  <div class="label">
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-1 right small" data-keypad-code="AltRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Alt
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-1 right small" data-keypad-code="MetaRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Win
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="ContextMenu">
+                  <div class="label"><br>Menu
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-1 right small" data-keypad-code="ControlRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Ctrl
+                  </div>
+                </div>
+          </div>
+        </div>
+        <div class="keypad-block">
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="PrintScreen" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Pt/Sq
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="ScrollLock">
+                  <div class="label"><img class="inline-lamp-small hid-keyboard-scroll-led led-gray" src="share/svg/led-square.svg"><br> ScrLk
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Pause">
+                  <div class="label">P/Brk
+                  </div>
+                </div>
+          </div>
+          <hr>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Insert">
+                  <div class="label">Ins
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Home">
+                  <div class="label">Home
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="PageUp">
+                  <div class="label">PgUp
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Delete">
+                  <div class="label">Del
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="End">
+                  <div class="label">End
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="PageDown">
+                  <div class="label">PgDn
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row"></div>
+          <div class="keypad-row">
+                <div class="empty ">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="ArrowUp">
+                  <div class="label">&uarr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty ">
+                  <div class="label">&nbsp;</div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key " data-keypad-code="ArrowLeft">
+                  <div class="label">&larr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="ArrowDown">
+                  <div class="label">&darr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="ArrowRight">
+                  <div class="label">&rarr;
+                  </div>
+                </div>
+          </div>
+        </div>
+        <div class="keypad-block">
+          <div class="keypad-row">
+                <div class="empty small">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty small">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty small">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Power">
+                  <div class="label">PWR
+                  </div>
+                </div>
+          </div>
+          <hr>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="NumLock">
+                  <div class="label"><img class="inline-lamp-small hid-keyboard-num-led led-gray" src="share/svg/led-square.svg"><br> NmLk
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="NumpadDivide">
+                  <div class="label">/
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="NumpadMultiply">
+                  <div class="label">*
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="NumpadSubtract">
+                  <div class="label">-
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Numpad7">
+                  <div class="label">7<br>Home
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad8">
+                  <div class="label">8<br>&uarr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad9">
+                  <div class="label">9<br>PgUp
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty ">
+                  <div class="label">&nbsp;</div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Numpad4">
+                  <div class="label">4<br>&larr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad5">
+                  <div class="label">5<br><br>
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad6">
+                  <div class="label">6<br>&rarr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="NumpadAdd">
+                  <div class="label">+
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Numpad1">
+                  <div class="label">1<br>End
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad2">
+                  <div class="label">2<br>&darr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="Numpad3">
+                  <div class="label">3<br>PgDn
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty ">
+                  <div class="label">&nbsp;</div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Numpad0">
+                  <div class="label">0<br>Ins
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="empty ">
+                  <div class="label">&nbsp;</div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="NumpadDecimal">
+                  <div class="label">.<br>Del
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="NumpadEnter">
+                  <div class="label">Ent
+                  </div>
+                </div>
+          </div>
+        </div>
+        <div class="keypad-block">
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="IntlBackslash">
+                  <div class="label">&bsol;<br>|
+                  </div>
+                </div>
+          </div>
+          <hr>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="IntlYen">
+                  <div class="label">¥<br>_
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="IntlRo">
+                  <div class="label">&bsol;<br>ろ
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="KanaMode" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Kana
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="NonConvert" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>N/Cnv
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Convert" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Cnv
+                  </div>
+                </div>
+          </div>
+        </div>
+      </div>
+      <div class="keypad" id="keyboard-mobile" align="center">
+        <div class="keypad-block">
+          <div class="keypad-row">
+                <div class="key small" data-keypad-code="Escape">
+                  <div class="label">Esc
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-0 small rounded-left" data-keypad-code="F1">
+                  <div class="label">F1
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F2">
+                  <div class="label">F2
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F3">
+                  <div class="label">F3
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-right" data-keypad-code="F4">
+                  <div class="label">F4
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-0 small rounded-left" data-keypad-code="F5">
+                  <div class="label">F5
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F6">
+                  <div class="label">F6
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F7">
+                  <div class="label">F7
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-right" data-keypad-code="F8">
+                  <div class="label">F8
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key wide-0 small rounded-left" data-keypad-code="F9">
+                  <div class="label">F9
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F10">
+                  <div class="label">F10
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-none" data-keypad-code="F11">
+                  <div class="label">F11
+                  </div>
+                </div>
+                <div class="key wide-0 small rounded-right" data-keypad-code="F12">
+                  <div class="label">F12
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="PrintScreen" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Pt/Sq
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="ScrollLock">
+                  <div class="label"><img class="inline-lamp-small hid-keyboard-scroll-led led-gray" src="share/svg/led-square.svg"><br> ScrLk
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="Pause">
+                  <div class="label">P/Brk
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="Insert">
+                  <div class="label">Ins
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="Home">
+                  <div class="label">Home
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="End">
+                  <div class="label">End
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="Delete">
+                  <div class="label">Del
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key " data-keypad-code="Backquote">
+                  <div class="label">~<br>`
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit1">
+                  <div class="label">!<br>1
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit2">
+                  <div class="label">@<br>2
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit3">
+                  <div class="label">#<br>3
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit4">
+                  <div class="label">$<br>4
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit5">
+                  <div class="label">%<br>5
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit6">
+                  <div class="label">^<br>6
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit7">
+                  <div class="label">&amp;<br>7
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit8">
+                  <div class="label">*<br>8
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit9">
+                  <div class="label">(<br>9
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Digit0">
+                  <div class="label">)<br>0
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Minus">
+                  <div class="label">_<br>-
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Equal">
+                  <div class="label">+<br>=
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-2 right" data-keypad-code="Backspace" style="width: 101px">
+                  <div class="label">&#8612;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-1 left" data-keypad-code="Tab">
+                  <div class="label">&#8676;<br>&#8677;
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyQ">
+                  <div class="label">Q
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyW">
+                  <div class="label">W
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyE">
+                  <div class="label">E
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyR">
+                  <div class="label">R
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyT">
+                  <div class="label">T
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyY">
+                  <div class="label">Y
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyU">
+                  <div class="label">U
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyI">
+                  <div class="label">I
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyO">
+                  <div class="label">O
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyP">
+                  <div class="label">P
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="BracketLeft">
+                  <div class="label">{<br>[
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="BracketRight">
+                  <div class="label">}<br>]
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-1 left" data-keypad-code="Backslash" style="width: 78px">
+                  <div class="label">|<br>&bsol;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-2 left small" data-keypad-code="CapsLock">
+                  <div class="label"><img class="inline-lamp-small hid-keyboard-caps-led led-gray" src="share/svg/led-square.svg"><br> Caps Lock
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyA">
+                  <div class="label">A
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyS">
+                  <div class="label">S
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyD">
+                  <div class="label">D
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyF">
+                  <div class="label">F
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyG">
+                  <div class="label">G
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyH">
+                  <div class="label">H
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyJ">
+                  <div class="label">J
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyK">
+                  <div class="label">K
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyL">
+                  <div class="label">L
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Semicolon">
+                  <div class="label">:<br>;
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Quote">
+                  <div class="label">`<br>'
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-3 right small" data-keypad-code="Enter" style="width: 116px">
+                  <div class="label">Enter<br>&crarr;
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-3 left small" data-keypad-code="ShiftLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Shift
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyZ">
+                  <div class="label">Z
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyX">
+                  <div class="label">X
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyC">
+                  <div class="label">C
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyV">
+                  <div class="label">V
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyB">
+                  <div class="label">B
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyN">
+                  <div class="label">N
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key single" data-keypad-code="KeyM">
+                  <div class="label">M
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Comma">
+                  <div class="label">&lt;<br>,
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Period">
+                  <div class="label">&gt;<br>.
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Slash">
+                  <div class="label">?<br>/
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="PageUp">
+                  <div class="label">PgUp
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="ArrowUp">
+                  <div class="label">&uarr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key small" data-keypad-code="PageDown">
+                  <div class="label">PgDn
+                  </div>
+                </div>
+          </div>
+          <div class="keypad-row">
+                <div class="key wide-1 left small" data-keypad-code="ControlLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Ctrl
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-1 left small" data-keypad-code="MetaLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Win
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key wide-1 left small" data-keypad-code="AltLeft" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Alt
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="Space" style="width: 190px">
+                  <div class="label">
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key right small" data-keypad-code="AltRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Alt
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key right small" data-keypad-code="MetaRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Win
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key small" data-keypad-code="ContextMenu">
+                  <div class="label"><br>Menu
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key right small" data-keypad-code="ShiftRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Shift
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key right small" data-keypad-code="ControlRight" data-keypad-allow-autohold>
+                  <div class="label"><b>&bull;</b><br>Ctrl
+                  </div>
+                </div>
+                    <div class="spacer"></div>
+                <div class="key " data-keypad-code="ArrowLeft">
+                  <div class="label">&larr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="ArrowDown">
+                  <div class="label">&darr;
+                  </div>
+                </div>
+                    <div class="spacer-fixed"></div>
+                <div class="key " data-keypad-code="ArrowRight">
+                  <div class="label">&rarr;
+                  </div>
+                </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hidden window window-elegant" id="mouse-window" data-wm-window-always-on-top data-wm-window-save-position data-wm-window-always-on-screen data-wm-window-show-centered>
+      <div class="window-header">
+        <div class="window-grab">Mouse</div>
+        <div class="window-buttons">
+          <button class="hidden" id="mouse-window-navbar-button" data-wm-navbar-show data-wm-on-full-tab></button>
+          <button id="mouse-window-keyboard-button" title="Toggle on-screen keyboard"><img class="led-gray" src="share/svg/led-hid-keyboard.svg"></button>
+          <button id="mouse-window-mobile-kb-button" data-vnc-mobile-kb title="Mobile native keyboard">IME</button><button data-wm-window-close></button>
+        </div>
+      </div>
+      <div class="keypad" id="mouse-buttons" align="center">
+        <div class="keypad-block">
+          <div class="keypad-row">
+            <div class="key wide-1 left rounded-left" data-keypad-code="left" data-keypad-allow-autohold>
+              <div class="label"><b>&bull;</b><br>Left</div>
+            </div>
+            <div class="key wide-1 rounded-none" data-keypad-code="middle" data-keypad-allow-autohold>
+              <div class="label"><b>&bull;</b><br>Mid</div>
+            </div>
+            <div class="key wide-1 right rounded-right" data-keypad-code="right" data-keypad-allow-autohold>
+              <div class="label"><b>&bull;</b><br>Right</div>
+            </div>
+          </div>
+          <div class="keypad-row" style="display: none;">
+            <div class="key small rounded-left" data-keypad-code="up" data-keypad-allow-autohold>
+              <div class="label"><b>&bull;</b><br>Up</div>
+            </div>
+            <div class="key small rounded-right" data-keypad-code="down" data-keypad-allow-autohold>
+              <div class="label"><b>&bull;</b><br>Down</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

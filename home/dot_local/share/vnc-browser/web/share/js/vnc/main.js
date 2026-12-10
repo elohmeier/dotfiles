@@ -1,0 +1,413 @@
+"use strict";
+
+import RFB from "../../../core/rfb.js";
+import KeyTable from "../../../core/input/keysym.js";
+import {tools, $, $$$} from "../tools.js";
+import {checkBrowser} from "../bb.js";
+import {wm, initWindowManager} from "../wm.js";
+import {Keypad} from "../keypad.js";
+import {codeToKeysym, charToKeysym} from "./keymap.js";
+
+const MOUSE_MASKS = {left: 1, middle: 2, right: 4, up: 8, down: 16};
+
+function sleep(ms) {
+	return new Promise((r) => setTimeout(r, ms));
+}
+
+export function main() {
+	if (!checkBrowser("kvm/x-desktop.css", "kvm/x-mobile.css")) {
+		return;
+	}
+
+	tools.radio.clickValue("page-ui-type-radio", tools.storage.get("page.ui.type", "auto"));
+	tools.radio.setOnClick("page-ui-type-radio", function() {
+		const ui = tools.radio.getValue("page-ui-type-radio");
+		if (tools.storage.get("page.ui.type") !== ui) {
+			tools.storage.set("page.ui.type", ui);
+			window.location.href = window.location.href;
+		}
+	}, false);
+
+	initWindowManager();
+
+	let rfb = null;
+	let reconnectTimer = null;
+	let reconnectDelay = 1000;
+	let connected = false;
+	let typing = false;
+
+	const elScreen = $("vnc-screen");
+	const elStreamWin = $("stream-window");
+	const elStreamBox = $("stream-box");
+	const elStreamInfo = $("stream-info");
+	const elStreamTitle = $("stream-window-title");
+	const elPakText = $("hid-pak-text");
+	const elRemoteClip = $("vnc-remote-clipboard");
+	const elMobileInput = $("vnc-mobile-input");
+
+	function setLed(id, color, title) {
+		const el = $(id);
+		if (!el) return;
+		el.className = `led-${color}`;
+		if (title) el.title = title;
+	}
+
+	function setStatus(state, detail = "") {
+		connected = (state === "connected");
+		elStreamBox.classList.toggle("stream-box-offline", !connected);
+		const label = detail || (connected ? "Connected" : state);
+		elStreamInfo.textContent = label;
+		elStreamTitle.textContent = `Chrome VNC — ${label}`;
+
+		if (connected) {
+			setLed("link-led", "green", "VNC connected");
+			setLed("stream-led", "green", "Stream active");
+			const vo = $("vnc-viewonly-switch").checked;
+			setLed("hid-keyboard-led", vo ? "yellow" : "green", vo ? "View-only" : "Keyboard active");
+			setLed("hid-mouse-led", vo ? "yellow" : "green", vo ? "View-only" : "Mouse active");
+		} else if (state === "connecting") {
+			setLed("link-led", "yellow", "Connecting...");
+			setLed("stream-led", "gray", "Stream offline");
+			setLed("hid-keyboard-led", "gray", "Keyboard offline");
+			setLed("hid-mouse-led", "gray", "Mouse offline");
+		} else {
+			setLed("link-led", "red", "Disconnected");
+			setLed("stream-led", "gray", "Stream offline");
+			setLed("hid-keyboard-led", "gray", "Keyboard offline");
+			setLed("hid-mouse-led", "gray", "Mouse offline");
+		}
+	}
+
+	function applyViewportMode() {
+		if (!rfb) return;
+		const mode = tools.radio.getValue("vnc-resize-mode");
+		rfb.resizeSession = (mode === "remote");
+		rfb.scaleViewport = (mode === "remote" || mode === "scale");
+		rfb.clipViewport = (mode === "none");
+		rfb.dragViewport = (mode === "none" && $("vnc-drag-switch").checked);
+	}
+
+	function applyRfbSettings() {
+		if (!rfb) return;
+		applyViewportMode();
+		rfb.viewOnly = $("vnc-viewonly-switch").checked;
+		rfb.showDotCursor = $("vnc-dot-switch").checked;
+		rfb.qualityLevel = $("vnc-quality-slider").valueAsNumber;
+		rfb.compressionLevel = $("vnc-compression-slider").valueAsNumber;
+		if (connected) {
+			const vo = rfb.viewOnly;
+			setLed("hid-keyboard-led", vo ? "yellow" : "green", vo ? "View-only" : "Keyboard active");
+			setLed("hid-mouse-led", vo ? "yellow" : "green", vo ? "View-only" : "Mouse active");
+		}
+	}
+
+	function wsUrl() {
+		const proto = (window.location.protocol === "https:" ? "wss://" : "ws://");
+		const base = window.location.pathname.replace(/[^/]*$/, "");
+		return `${proto}${window.location.host}${base}websockify`;
+	}
+
+	function connect() {
+		if (reconnectTimer) {
+			clearTimeout(reconnectTimer);
+			reconnectTimer = null;
+		}
+		if (rfb) {
+			try { rfb.disconnect(); } catch {}
+			rfb = null;
+		}
+		elScreen.innerHTML = "";
+		setStatus("connecting", "Connecting...");
+
+		rfb = new RFB(elScreen, wsUrl(), {shared: true});
+		rfb.background = "#000000";
+		applyRfbSettings();
+
+		rfb.addEventListener("connect", () => {
+			reconnectDelay = 1000;
+			setStatus("connected", "Connected");
+			applyRfbSettings();
+			updateResolution();
+		});
+
+		rfb.addEventListener("disconnect", (ev) => {
+			const reason = ev.detail.clean ? "Disconnected" : "Connection lost";
+			setStatus("disconnected", `${reason} (retrying...)`);
+			scheduleReconnect();
+		});
+
+		rfb.addEventListener("desktopname", (ev) => {
+			if (ev.detail.name) {
+				document.title = `${ev.detail.name} — vnc-browser`;
+			}
+		});
+
+		rfb.addEventListener("clipboard", (ev) => {
+			const text = ev.detail.text || "";
+			elRemoteClip.value = text;
+		});
+
+		new ResizeObserver(() => updateResolution()).observe(elScreen);
+		new MutationObserver(() => updateResolution()).observe(elScreen, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["width", "height"],
+		});
+	}
+
+	function updateResolution() {
+		const canvas = elScreen.querySelector("canvas");
+		if (connected && canvas && canvas.width > 0) {
+			setStatus("connected", `${canvas.width}x${canvas.height}`);
+		}
+	}
+
+	function scheduleReconnect() {
+		if (reconnectTimer) return;
+		reconnectTimer = setTimeout(() => {
+			reconnectTimer = null;
+			connect();
+		}, reconnectDelay);
+		reconnectDelay = Math.min(reconnectDelay * 2, 5000);
+	}
+
+	// ---- Bind System UI settings ----
+	tools.config.bindSimpleSwitch($("page-full-tab-stream-switch"), "vnc.full_tab", "", true);
+	if ($("page-full-tab-stream-switch").checked) {
+		wm.setFullTabWindow(elStreamWin, true);
+	}
+
+	const savedResize = tools.storage.get("vnc.resize_mode", "remote");
+	tools.radio.clickValue("vnc-resize-mode", savedResize);
+	tools.radio.setOnClick("vnc-resize-mode", () => {
+		tools.storage.set("vnc.resize_mode", tools.radio.getValue("vnc-resize-mode"));
+		applyViewportMode();
+	}, false);
+
+	tools.config.bindSimpleSwitch($("vnc-viewonly-switch"), "vnc.viewonly", "", false, applyRfbSettings);
+	tools.config.bindSimpleSwitch($("vnc-dot-switch"), "vnc.dot_cursor", "", false, applyRfbSettings);
+	tools.config.bindSimpleSwitch($("vnc-drag-switch"), "vnc.drag_viewport", "", false, applyViewportMode);
+
+	tools.storage.bindSimpleSlider($("vnc-quality-slider"), "vnc.quality", 0, 9, 1, 6, (v) => {
+		$("vnc-quality-value").innerText = v;
+		if (rfb) rfb.qualityLevel = v;
+	});
+	tools.storage.bindSimpleSlider($("vnc-compression-slider"), "vnc.compression", 0, 9, 1, 2, (v) => {
+		$("vnc-compression-value").innerText = v;
+		if (rfb) rfb.compressionLevel = v;
+	});
+
+	tools.el.setOnClick($("vnc-reconnect-button"), () => {
+		reconnectDelay = 1000;
+		connect();
+	});
+
+	tools.el.setOnClick($("stream-screenshot-button"), () => {
+		const canvas = elScreen.querySelector("canvas");
+		if (!canvas) return;
+		const a = document.createElement("a");
+		a.href = canvas.toDataURL("image/png");
+		a.download = `vnc-browser-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+		a.click();
+	});
+
+	// ---- OSD Keyboard (PiKVM Keypad -> noVNC RFB) ----
+	const kbKeypad = new Keypad($("keyboard-window"), (code, state) => {
+		if (!rfb || !connected) return;
+		const shifted = kbKeypad.isCodeActive("ShiftLeft") || kbKeypad.isCodeActive("ShiftRight");
+		const keysym = codeToKeysym(code, shifted);
+		if (keysym) {
+			rfb.sendKey(keysym, code, state);
+		}
+	});
+
+	// ---- OSD Mouse (PiKVM Keypad -> noVNC RFB pointer button) ----
+	const mouseKeypad = new Keypad($("mouse-buttons"), (btn, state) => {
+		if (!rfb || !connected) return;
+		const mask = MOUSE_MASKS[btn];
+		if (!mask) return;
+		const pos = rfb._mousePos || {x: 0, y: 0};
+		rfb._handleMouseButton(pos.x, pos.y, state, mask);
+	});
+
+	tools.el.setOnClick($("hid-reset-button"), () => {
+		kbKeypad.releaseAll();
+		mouseKeypad.releaseAll();
+	});
+
+	tools.el.setOnClick($("mouse-window-keyboard-button"), () => {
+		const elKb = $("keyboard-window");
+		if (tools.hidden.isVisible(elKb)) {
+			wm.closeWindow(elKb);
+		} else {
+			wm.showWindow(elKb);
+		}
+	});
+
+	// ---- Browser Shortcuts ----
+	for (const el of $$$("[data-vnc-shortcut]")) {
+		tools.el.setOnClick(el, async () => {
+			if (!rfb || !connected) return;
+			const codes = el.getAttribute("data-vnc-shortcut").split(/\s+/).filter(Boolean);
+			const shifted = codes.includes("ShiftLeft") || codes.includes("ShiftRight");
+			for (const c of codes) {
+				rfb.sendKey(codeToKeysym(c, shifted && !c.startsWith("Shift")), c, true);
+			}
+			await sleep(25);
+			for (const c of [...codes].reverse()) {
+				rfb.sendKey(codeToKeysym(c, shifted && !c.startsWith("Shift")), c, false);
+			}
+			rfb.focus();
+		});
+	}
+
+	// ---- Text / Paste as Keys & Clipboard ----
+	tools.config.bindSimpleSwitch($("hid-pak-secure-switch"), "vnc.pak.secure", "", false, (v) => {
+		elPakText.style.setProperty("-webkit-text-security", v ? "disc" : "none");
+	});
+	tools.storage.bindSimpleSlider($("hid-pak-delay-slider"), "vnc.pak.delay", 0, 100, 5, 10, (v) => {
+		$("hid-pak-delay-value").innerText = `${v} ms`;
+	});
+
+	async function typeText(text) {
+		if (!rfb || !connected || !text || typing) return;
+		typing = true;
+		const delay = $("hid-pak-delay-slider").valueAsNumber;
+		try {
+			for (const ch of text) {
+				if (!connected) break;
+				const ks = charToKeysym(ch);
+				if (ks) {
+					rfb.sendKey(ks, null, true);
+					rfb.sendKey(ks, null, false);
+				}
+				if (delay > 0) await sleep(delay);
+			}
+		} finally {
+			typing = false;
+		}
+	}
+
+	async function sendCtrlV() {
+		if (!rfb || !connected) return;
+		rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", true);
+		rfb.sendKey("v".charCodeAt(0), "KeyV", true);
+		await sleep(25);
+		rfb.sendKey("v".charCodeAt(0), "KeyV", false);
+		rfb.sendKey(KeyTable.XK_Control_L, "ControlLeft", false);
+	}
+
+	tools.el.setOnClick($("hid-pak-button"), async () => {
+		const text = elPakText.value;
+		if (!text) return;
+		elPakText.value = "";
+		await typeText(text);
+		rfb?.focus();
+	});
+
+	tools.el.setOnClick($("vnc-clip-paste-button"), async () => {
+		const text = elPakText.value;
+		if (!text || !rfb || !connected) return;
+		rfb.clipboardPasteFrom(text);
+		elPakText.value = "";
+		await sleep(80);
+		await sendCtrlV();
+		rfb.focus();
+	});
+
+	tools.el.setOnClick($("vnc-clip-push-button"), () => {
+		const text = elPakText.value;
+		if (!text || !rfb || !connected) return;
+		rfb.clipboardPasteFrom(text);
+		elPakText.value = "";
+		rfb.focus();
+	});
+
+	tools.el.setOnClick($("vnc-clip-from-local-button"), async () => {
+		if (!navigator.clipboard?.readText) {
+			wm.error("Browser clipboard read requires HTTPS and permission.");
+			return;
+		}
+		try {
+			const text = await navigator.clipboard.readText();
+			if (text && rfb && connected) {
+				rfb.clipboardPasteFrom(text);
+				await sleep(80);
+				await sendCtrlV();
+				rfb.focus();
+			}
+		} catch (ex) {
+			wm.error("Clipboard read denied", String(ex));
+		}
+	});
+
+	tools.el.setOnClick($("vnc-clip-copy-remote-button"), async () => {
+		const text = elRemoteClip.value;
+		if (!text) return;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
+			elRemoteClip.select();
+			document.execCommand("copy");
+		}
+	});
+
+	elPakText.addEventListener("keydown", (ev) => {
+		if (ev.ctrlKey && ev.key === "Enter") {
+			ev.preventDefault();
+			wm.click($("hid-pak-button"));
+		}
+	});
+
+	// ---- Native Mobile Keyboard (allows phone IME + password-manager autofill) ----
+	function focusMobileInput() {
+		elMobileInput.value = "";
+		elMobileInput.focus();
+	}
+	for (const el of $$$("[data-vnc-mobile-kb]")) {
+		tools.el.setOnClick(el, focusMobileInput);
+	}
+	elMobileInput.addEventListener("input", () => {
+		const val = elMobileInput.value;
+		elMobileInput.value = "";
+		if (val) typeText(val);
+	});
+	elMobileInput.addEventListener("keydown", (ev) => {
+		if (!rfb || !connected) return;
+		if (ev.key === "Backspace") {
+			ev.preventDefault();
+			rfb.sendKey(KeyTable.XK_BackSpace, "Backspace");
+		} else if (ev.key === "Enter") {
+			ev.preventDefault();
+			rfb.sendKey(KeyTable.XK_Return, "Enter");
+		} else if (ev.key === "Tab") {
+			ev.preventDefault();
+			rfb.sendKey(KeyTable.XK_Tab, "Tab");
+		}
+	});
+
+	// ---- Keep RFB focus clean when interacting with navbar menus / textareas ----
+	document.addEventListener("focusin", (ev) => {
+		const tag = ev.target?.tagName;
+		if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") {
+			rfb?.blur();
+		}
+	});
+
+	elScreen.addEventListener("pointerdown", () => {
+		if (document.querySelector(".menu-button-pressed")) {
+			wm.showWindow(elStreamWin);
+		}
+		if (document.activeElement && document.activeElement !== elScreen) {
+			document.activeElement.blur?.();
+		}
+		rfb?.focus();
+	}, true);
+
+	wm.showWindow(elStreamWin);
+	if (tools.browser.is_mobile) {
+		wm.showWindow($("mouse-window"));
+	}
+
+	connect();
+}

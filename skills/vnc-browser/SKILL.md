@@ -1,60 +1,87 @@
 ---
 name: vnc-browser
-description: Share a headed agent-browser session over noVNC so a human can watch or take over mid-flow. Use when the user wants to remote-control a browser the agent is driving (2FA handoff, CAPTCHA, pair debugging, observing automation live), needs noVNC/VNC/web-based browser sharing, asks to "share my browser session", "let me take over", "watch the agent", sets up Tailscale-scoped browser handoff, or when headless Chrome is stuck on a bot check ("Security Check", "Verifying your connection") or `--headed` fails with "Missing X server or $DISPLAY". Builds on the agent-browser skill — that one covers the actual browser commands.
+description: Share a headed real Google Chrome session over HTTPS VNC (PiKVM-style UI) so a human can watch or take over mid-flow. Use when the user wants to remote-control a browser the agent is driving (2FA handoff, CAPTCHA, pair debugging, observing automation live), needs noVNC/VNC/web-based browser sharing, asks to "share my browser session", "let me take over", "watch the agent", sets up Tailscale-scoped browser handoff, or when headless Chrome / Chrome for Testing is stuck on a bot check ("Security Check", "Request on Hold", "Verifying your connection") or `--headed` fails with "Missing X server or $DISPLAY". Builds on the agent-browser skill — that one covers the actual browser commands.
 allowed-tools: Bash(vnc-browser:*), Bash(agent-browser:*), Bash(secret-entry status:*), Bash(tailscale:*), Bash(ss:*)
 ---
 
 # vnc-browser
 
-`vnc-browser` (on PATH via the dotfiles) runs Xvfb `:99` + fluxbox + x11vnc +
-noVNC in a Fedora distrobox. The host drives Chrome on that display with
-`DISPLAY=:99 agent-browser …`; a human watches or takes over in any browser.
-agent-browser uses CDP, not OS input, so both can act at once.
+`vnc-browser` (on PATH via the dotfiles) runs TigerVNC `Xvnc :99` + `fluxbox` +
+real **Google Chrome stable** (`--remote-debugging-port=9224`) + `websockify` in
+a Fedora distrobox, serving a PiKVM-based VNC web UI over **Tailscale HTTPS**
+(`https://<tailscale-dns>:6080/`).
 
-Load the `agent-browser` skill for `snapshot`/`click`/`fill`. This skill
-covers the shared display, logins, and browsing preferences.
+Because Chrome is real `google-chrome-stable` launched without automation flags
+(`navigator.webdriver === false`, real `"Google Chrome"` brand), sites like
+Hetzner Console that block Chrome for Testing work normally. `agent-browser`
+attaches over loopback CDP (`127.0.0.1:9224`), not OS input, so agent and human
+can act at once.
+
+Load the `agent-browser` skill for `snapshot`/`click`/`fill`. This skill covers
+the shared browser, web UI, logins, and browsing preferences.
 
 ## Browsing preferences
 
 - **Cookies: no consent.** Dismiss consent banners with "Reject all" /
   "Alle ablehnen" / "Nur notwendige". Never accept optional cookies or tick
   marketing, measurement, preference, or social-media purposes.
-- Decline Chrome's "Save password?" bubble ("Never"); credentials live in
-  `secret-entry`.
+- Chrome's "Save password?" bubble is disabled via managed policy; credentials
+  live in `secret-entry`.
 
 ## Start
 
 ```bash
-vnc-browser up       # creates the distrobox on first use, starts what's missing, verifies, prints URL
+vnc-browser up       # creates/provisions distrobox, starts Xvnc+Chrome+web+HTTPS, prints URL
 vnc-browser status   # per-component up/DOWN, exit 1 if anything is down
-vnc-browser url      # noVNC URL only
-vnc-browser down     # closes the vnc session's Chrome and stops the stack
+vnc-browser url      # HTTPS URL only (https://<tailscale-dns>:6080/)
+vnc-browser cdp      # loopback CDP URL (http://127.0.0.1:9224)
+vnc-browser down     # stops Tailscale Serve :6080, websockify, Chrome, fluxbox, Xvnc
 ```
 
-Give the user the printed URL
-(`http://<tailscale-ip>:6080/vnc.html?autoconnect=1&resize=scale`).
-`up` is safe to rerun: it never restarts a healthy Xvfb, so Chrome and its
-logins survive. It fails with log tails (`/tmp/vnc-browser/*.log`) instead of
-printing a dead URL.
+Give the user the printed HTTPS URL (`https://<tailscale-dns>:6080/`). `up` is
+safe to rerun: it never restarts a healthy `Xvnc` or Chrome, so open tabs and
+logins survive (`~/.local/share/vnc-browser/chrome` by default; set
+`PROFILE_DIR=/tmp/...` for an ephemeral profile).
 
-x11vnc listens only on the Unix socket `/tmp/vnc-browser/vnc.sock` — no TCP
-port, so GNOME Remote Desktop on 5900 can never be proxied by mistake.
-websockify binds the `tailscale0` IPv4 (fallback `127.0.0.1`; override with
-`BIND_IP`). There is no VNC password: anyone on the tailnet who can reach
-port 6080 can drive the browser; restrict with Tailscale ACLs.
+Security & transport:
+
+- `Xvnc` listens only on Unix socket `/tmp/vnc-browser/vnc.sock` (no TCP port,
+  no clash with GNOME Remote Desktop on 5900).
+- `websockify` binds `127.0.0.1:6085` only; `tailscale serve --bg --https=6080`
+  exposes it over HTTPS to the tailnet (enabling `navigator.clipboard` and
+  `wss://`). There is no VNC password: anyone on the tailnet who can reach port
+  6080 can drive the browser; restrict with Tailscale ACLs.
+- CDP listens only on `127.0.0.1:9224` (distinct from `agent-chrome` on `9222`).
+
+## Web UI features (PiKVM-based)
+
+- **Dynamic resize**: TigerVNC `-AcceptSetDesktopSize` resizes Chrome to fit
+  desktop or mobile viewports (switchable in _System → Viewport mode_: Resize /
+  Scale / 1:1).
+- **Text menu**: Type text as keypresses (works when clipboard paste is blocked,
+  with _Hide input text_ masking for passwords/OTPs), one-click UTF-8 clipboard
+  paste (`Paste (Ctrl+V)` or `Paste directly from local clipboard`), and remote
+  clipboard copy-back.
+- **OSD Keyboard & Mouse**: PiKVM floating desktop/mobile OSD keyboard and
+  Left/Mid/Right mouse buttons (tap, long-press to hold, middle-click to lock),
+  plus a **Native Mobile Keyboard (IME / Autofill)** trigger for phone password
+  managers.
+- **Shortcuts menu**: Browser shortcuts (`Ctrl+L`, `Ctrl+T`, `Ctrl+W`, `Ctrl+R`,
+  `Alt+←/→`, `Ctrl+A/C/V`, `F12`, etc.) without local browser interception.
+- **System menu**: _View-only_ toggle (watch the agent safely), quality &
+  compression sliders, client-side screenshot, and reconnect.
 
 ## Drive the browser
 
-Use a shell function — `A="agent-browser …"; $A` breaks in zsh:
+Use `vnc-browser ab ...` (wraps `agent-browser --cdp 9224 --session vnc`):
 
 ```bash
-A() { DISPLAY=:99 agent-browser --session vnc "$@"; }
-A --headed open https://example.com
-A snapshot -i
+vnc-browser ab open https://example.com
+vnc-browser ab snapshot -i
 ```
 
-Only the first command of a session needs `--headed`. For logins that should
-survive a browser restart, add `--session-name <site>` to that first `open`.
+No `--headed` or `DISPLAY=:99` is needed — Chrome is already running headed on
+`:99` and attached via CDP.
 
 ## Log in with a stored credential
 
@@ -64,26 +91,25 @@ their own terminal if missing). Then pipe it into the page so the value never
 appears in arguments or output:
 
 ```bash
-A fill "input[type=email]" "user@example.com"
+vnc-browser ab fill "input[type=email]" "user@example.com"
 secret-entry read KEY | python3 -I -c '
 import sys, json
 pw = json.dumps(sys.stdin.read().rstrip("\n"))
 print("""(() => { const el = document.querySelector("input[type=password]");
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, %s);
  for (const t of ["input", "change"]) el.dispatchEvent(new Event(t, {bubbles: true}));
- return "filled " + el.value.length; })()""" % pw)' | A eval --stdin
-A find role button click --name "Anmelden"
+ return "filled " + el.value.length; })()""" % pw)' | vnc-browser ab eval --stdin
+vnc-browser ab find role button click --name "Anmelden"
 ```
 
-Dismiss the cookie banner first (Reject all); it often covers the submit
-button.
+Dismiss the cookie banner first (Reject all); it often covers the submit button.
 
 ## Handoff (2FA / CAPTCHA)
 
-Drive the flow up to the prompt, give the user the URL, then wait:
+Drive the flow up to the prompt, give the user the HTTPS URL, then wait:
 
 ```bash
-A wait --url "**/dashboard" --timeout 120000
+vnc-browser ab wait --url "**/dashboard" --timeout 120000
 ```
 
 For pair debugging, leave the session running and `snapshot`/`screenshot`
@@ -92,8 +118,8 @@ between manual steps.
 ## Troubleshooting
 
 - **Component DOWN**: read `/tmp/vnc-browser/<part>.log`, then `vnc-browser up`.
-- **Chrome window gone**: Xvfb was restarted (kills all X clients).
-  `A close`, then `A --headed open <url>`.
+- **Chrome window closed**: `vnc-browser up` restarts only Chrome on the
+  existing `Xvnc` display.
 - **Window not maximized**:
-  `distrobox enter vnc-browser -- env DISPLAY=:99 wmctrl -r chrome -b add,maximized_vert,maximized_horz`
+  `distrobox enter vnc-browser -- env DISPLAY=:99 wmctrl -r "Google Chrome" -b add,maximized_vert,maximized_horz`
 - **Reset everything**: `vnc-browser down && distrobox rm --force vnc-browser`.
