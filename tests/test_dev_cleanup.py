@@ -1,8 +1,10 @@
 import fcntl
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -12,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def tools(tmp_path):
-    if sys.platform != "linux":
-        pytest.skip("Linux cache maintenance")
+    if sys.platform not in ("linux", "darwin"):
+        pytest.skip("Linux/macOS cache maintenance")
     home = tmp_path / "home"
     home.mkdir()
     binaries = tmp_path / "bin"
@@ -32,16 +34,36 @@ def tools(tmp_path):
         script.write_text("#!/bin/sh\n" + contents + "\n")
         script.chmod(0o755)
 
-    return home, log, env, stub
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="dev-cleanup-") as sock_dir:
+        docker_host = "unix:///var/run/docker.sock"
+        if sys.platform == "darwin":
+            sock_path = Path(sock_dir) / "docker.sock"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.bind(str(sock_path))
+            docker_host = f"unix://{sock_path}"
+        env["DOCKER_TEST_HOST"] = docker_host
+        yield home, log, env, stub, docker_host
 
 
 def render_cleanup(tools, tmp_path):
-    home, _log, env, stub = tools
+    home, _log, env, stub, docker_host = tools
     chezmoi = shutil.which("chezmoi")
     if not chezmoi:
         pytest.skip("chezmoi required")
-    for name in ("cargo-sweep", "docker", "podman", "uv", "npm", "pnpm", "brew"):
+    for name in ("cargo-sweep", "podman", "npm", "pnpm", "brew"):
         stub(name, f'printf \'{name} %s\\n\' "$*" >> "$CLEANUP_LOG"')
+    stub(
+        "uv",
+        'if [ "${1:-}" = cache ] && [ "${2:-}" = dir ]; then '
+        "printf '%s\\n' \"$XDG_CACHE_HOME/uv\"; exit 0; fi\n"
+        'printf \'uv %s\\n\' "$*" >> "$CLEANUP_LOG"',
+    )
+    stub(
+        "docker",
+        'if [ "${1:-}" = context ] && [ "${2:-}" = inspect ]; then '
+        "printf '%s\\n' \"$DOCKER_TEST_HOST\"; exit 0; fi\n"
+        'printf \'docker %s\\n\' "$*" >> "$CLEANUP_LOG"',
+    )
     project = home / "repos/host/owner/project"
     (project / "target/debug").mkdir(parents=True)
     (project / "Cargo.toml").write_text("")
@@ -77,21 +99,25 @@ def render_cleanup(tools, tmp_path):
     ).stdout
     script = tmp_path / "dev-cleanup"
     script.write_text(rendered)
-    return script, project
+    script.chmod(0o755)
+    return script, project, docker_host
 
 
 def test_cleanup_uses_local_stores_and_preserves_volumes(tools, tmp_path):
-    _home, log, env, _stub = tools
-    script, _project = render_cleanup(tools, tmp_path)
-    subprocess.run(["bash", str(script), "--dry-run"], env=env, check=True)
+    _home, log, env, _stub, docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
+    subprocess.run([str(script), "--dry-run"], env=env, check=True)
     assert "prune" not in log.read_text()
     log.unlink()
-    subprocess.run(["bash", str(script)], env=env, check=True)
+    subprocess.run([str(script)], env=env, check=True)
     commands = log.read_text().splitlines()
     prunes = [line for line in commands if "prune" in line]
-    assert len(prunes) == 4
-    assert all("--host unix:///var/run/docker.sock" in x for x in prunes[:3])
-    assert prunes[3].startswith("podman --remote=false system prune")
+    if sys.platform == "linux":
+        assert len(prunes) == 4
+        assert prunes[3].startswith("podman --remote=false system prune")
+    else:
+        assert len(prunes) == 3
+    assert all(f"--host {docker_host}" in x for x in prunes[:3])
     assert "--max-used-space 40GB" in prunes[0]
     assert all("--filter until=168h" in x for x in prunes[1:])
     assert all("--volumes" not in x and "volume prune" not in x for x in prunes)
@@ -103,10 +129,10 @@ def test_cleanup_uses_local_stores_and_preserves_volumes(tools, tmp_path):
 
 @pytest.mark.parametrize("npm_status", [0, 1])
 def test_package_cache_cleanup_runs_independently(tools, tmp_path, npm_status):
-    _home, log, env, stub = tools
-    script, _project = render_cleanup(tools, tmp_path)
+    _home, log, env, stub, _docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
     stub("npm", f'printf \'npm %s\\n\' "$*" >> "$CLEANUP_LOG"\nexit {npm_status}')
-    command = ["bash", str(script), "--package-caches"]
+    command = [str(script), "--package-caches"]
     subprocess.run([*command, "--dry-run"], env=env, check=True)
     assert not log.exists()
     result = subprocess.run(command, env=env, check=False)
@@ -119,39 +145,79 @@ def test_package_cache_cleanup_runs_independently(tools, tmp_path, npm_status):
     ]
 
 
+def test_package_cache_cleanup_skips_busy_uv_cache(tools, tmp_path):
+    home, log, env, _stub, _docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
+    uv_lock = home / ".cache/uv/.lock"
+    uv_lock.parent.mkdir(parents=True)
+    uv_lock.touch()
+    with uv_lock.open("r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        result = subprocess.run(
+            [str(script), "--package-caches"],
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    assert f"Skipping uv cache prune because the cache lock is busy ({uv_lock})" in (
+        result.stderr
+    )
+    assert log.read_text().splitlines() == [
+        "npm cache verify",
+        "pnpm store prune",
+        "brew cleanup --prune=30",
+    ]
+
+
 def test_cleanup_skips_a_busy_cargo_target(tools, tmp_path):
-    _home, log, env, _stub = tools
-    script, project = render_cleanup(tools, tmp_path)
+    _home, log, env, _stub, docker_host = tools
+    script, project, _docker_host = render_cleanup(tools, tmp_path)
     with (project / "target/debug/.cargo-lock").open("r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         result = subprocess.run(
-            ["bash", str(script)], env=env, check=True, capture_output=True, text=True
+            [str(script)], env=env, check=True, capture_output=True, text=True
         )
     assert f"Skipping Cargo sweep for {project} because the build lock is busy" in (
         result.stderr
     )
     commands = log.read_text()
     assert "cargo-sweep" not in commands
-    assert "docker --host unix:///var/run/docker.sock builder prune" in commands
+    assert f"docker --host {docker_host} builder prune" in commands
 
 
 def test_cleanup_logs_cargo_metadata_failures(tools, tmp_path):
-    _home, log, env, stub = tools
-    script, project = render_cleanup(tools, tmp_path)
+    _home, log, env, stub, docker_host = tools
+    script, project, _docker_host = render_cleanup(tools, tmp_path)
     stub("cargo", "exit 1")
     result = subprocess.run(
-        ["bash", str(script)], env=env, check=True, capture_output=True, text=True
+        [str(script)], env=env, check=True, capture_output=True, text=True
     )
     assert f"Skipping Cargo sweep for {project} because Cargo metadata failed" in (
         result.stderr
     )
     commands = log.read_text()
     assert "cargo-sweep" not in commands
-    assert "docker --host unix:///var/run/docker.sock builder prune" in commands
+    assert f"docker --host {docker_host} builder prune" in commands
+
+
+def test_cleanup_skips_remote_docker_context_on_macos(tools, tmp_path):
+    if sys.platform != "darwin":
+        pytest.skip("macOS Docker context detection")
+    _home, log, env, _stub, _docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
+    subprocess.run(
+        [str(script)],
+        env={**env, "DOCKER_TEST_HOST": "ssh://remote-docker"},
+        check=True,
+    )
+    assert "docker " not in log.read_text()
 
 
 def migration_tools(tools):
-    home, log, env, stub = tools
+    if sys.platform != "linux":
+        pytest.skip("Linux Btrfs cache migration")
+    home, log, env, stub, _docker_host = tools
     stub(
         "getent", f"printf 'test:x:{os.getuid()}:{os.getgid()}::%s:/bin/sh\\n' '{home}'"
     )

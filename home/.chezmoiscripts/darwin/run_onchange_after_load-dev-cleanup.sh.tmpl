@@ -1,0 +1,15 @@
+{{- if or (lookPath "flock") (lookPath "lockf") -}}
+#!/bin/sh
+# script hash: {{ include "dot_local/bin/executable_dev-cleanup.tmpl" | sha256sum }}
+# weekly plist hash: {{ include "Library/private_LaunchAgents/de.enno.dev-cleanup.plist.tmpl" | sha256sum }}
+# monthly plist hash: {{ include "Library/private_LaunchAgents/de.enno.package-cache-cleanup.plist.tmpl" | sha256sum }}
+set -eu
+domain="gui/$(id -u)"
+launchctl bootout "$domain/de.enno.cargo-sweep" 2>/dev/null || true
+for plist in \
+    "$HOME/Library/LaunchAgents/de.enno.dev-cleanup.plist" \
+    "$HOME/Library/LaunchAgents/de.enno.package-cache-cleanup.plist"; do
+    launchctl bootout "$domain" "$plist" 2>/dev/null || true
+    launchctl bootstrap "$domain" "$plist"
+done
+{{ end -}}

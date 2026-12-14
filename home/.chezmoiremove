@@ -1,3 +1,4 @@
 .config/nvim/lazy-lock.json
 .config/nvim/lazyvim.json
 .config/nvim/.neoconf.json
+Library/LaunchAgents/de.enno.cargo-sweep.plist

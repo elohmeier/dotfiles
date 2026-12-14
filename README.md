@@ -558,30 +558,41 @@ move the current database **and its `-wal`/`-shm` files** aside, and copy the ch
 snapshot into the task data directory as `taskchampion.sqlite3`. Restart clients
 only after the replacement is complete.
 
-### Development cache cleanup (Linux)
+### Development cache cleanup (Linux & macOS)
 
-`chezmoi apply` enables the weekly `dev-cleanup.timer`, the monthly
-`package-cache-cleanup.timer`, and the daily `systemd-tmpfiles-clean.timer`.
+`chezmoi apply` installs `~/.local/bin/dev-cleanup` and schedules the weekly
+build/container cleanup and monthly package-cache cleanup:
+
+- **Linux**: enables `dev-cleanup.timer`, `package-cache-cleanup.timer`, and
+  `systemd-tmpfiles-clean.timer`.
+- **macOS**: loads `de.enno.dev-cleanup` and `de.enno.package-cache-cleanup`
+  LaunchAgents (logging to `~/Library/Logs/{dev-cleanup,package-cache-cleanup}.log`),
+  while Finder empties Trash items older than 30 days (`FXRemoveOldTrashItems`).
+
 Preview the weekly commands with `dev-cleanup --dry-run`. The weekly job runs on
 Sunday evenings at low CPU and I/O priority.
 
 - `cargo-sweep` applies its 40 GB cache limit to Rust projects in ghq workspace
   roots, Claude worktrees and cache checkout roots. The job makes installed
   Rustup toolchains available to mise, holds Cargo's profile locks during
-  cleanup, and logs projects skipped for metadata errors or busy build locks.
+  cleanup (`flock` on Linux, `lockf` on macOS), and logs projects skipped for
+  metadata errors or busy build locks.
 - The local Docker builder retains up to 40 GB of cache. Unused images and
-  stopped containers created more than seven days ago are pruned.
-- Local Podman removes unused images and stopped containers created more than
-  seven days ago. Persistent volumes are kept by the recurring cleanup.
+  stopped containers created more than seven days ago are pruned (using
+  `/var/run/docker.sock` on Linux and the active local `unix://` Docker context
+  socket on macOS).
+- On Linux, local Podman removes unused images and stopped containers created
+  more than seven days ago. Persistent volumes are kept by the recurring cleanup.
 
-On the first of each month, the package cache job runs `uv cache prune`,
-`npm cache verify`, `pnpm store prune`, and `brew cleanup --prune=30` for the
-installed tools. Preview it with `dev-cleanup --package-caches --dry-run`.
+On the first of each month, the package cache job runs `uv cache prune` (skipping
+it when `~/.cache/uv/.lock` is held by another `uv` process), `npm cache verify`,
+`pnpm store prune`, and `brew cleanup --prune=30` for the installed tools.
+Preview it with `dev-cleanup --package-caches --dry-run`.
 
-Daily tmpfiles cleanup expires Trash, Director64 build output and `~/.cache/*-target`
-contents after 30 days without activity, and known Rust/TLA+ temporary caches
-after seven days. Other temporary files follow the operating system's policy.
-Inspect or preview the rules with:
+On Linux, daily tmpfiles cleanup expires Trash, Director64 build output and
+`~/.cache/*-target` contents after 30 days without activity, and known Rust/TLA+
+temporary caches after seven days. Other temporary files follow the operating
+system's policy. Inspect or preview the rules with:
 
 ```sh
 systemd-tmpfiles --user --cat-config

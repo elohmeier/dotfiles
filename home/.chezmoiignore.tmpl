@@ -18,7 +18,6 @@ Library/**
 .chezmoiscripts/linux/**
 .config/systemd/**
 .config/user-tmpfiles.d/**
-.local/bin/dev-cleanup
 .config/apt-cacher-ng/**
 .config/ff-egress/**
 .config/ollama-proxy/**
@@ -28,9 +27,14 @@ Library/**
 {{ end -}}
 
 {{ if not (and (lookPath "systemctl") (lookPath "flock")) }}
-.local/bin/dev-cleanup
 .config/systemd/user/dev-cleanup.*
 .config/systemd/user/package-cache-cleanup.*
+{{ end -}}
+
+{{ if not (or (and (eq .chezmoi.os "linux") (lookPath "systemctl") (lookPath "flock")) (and (eq .chezmoi.os "darwin") (or (lookPath "flock") (lookPath "lockf")))) }}
+.local/bin/dev-cleanup
+Library/LaunchAgents/de.enno.dev-cleanup.plist
+Library/LaunchAgents/de.enno.package-cache-cleanup.plist
 {{ end -}}
 
 {{ if not .isWSL }}
