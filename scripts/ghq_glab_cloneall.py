@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -24,8 +25,26 @@ SKIP_RE = re.compile(
 )
 
 
+def _require_commands(*commands: str) -> None:
+    missing = [cmd for cmd in commands if shutil.which(cmd) is None]
+    if missing:
+        noun = "command" if len(missing) == 1 else "commands"
+        raise click.ClickException(f"Missing required {noun}: {', '.join(missing)}")
+
+
+def _ghq_roots() -> list[str]:
+    result = subprocess.run(
+        ["ghq", "root", "--all"], capture_output=True, check=False, text=True
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "ghq root failed"
+        raise click.ClickException(detail)
+    return result.stdout.splitlines()
+
+
 def _fetch_repositories(host: str) -> list[dict[str, Any]]:
     """Return all repositories visible to the current user."""
+    _require_commands("glab")
     console.print("Fetching repositories...")
     all_repos: list[dict[str, Any]] = []
     page = 1
@@ -52,8 +71,12 @@ def _fetch_repositories(host: str) -> list[dict[str, Any]]:
         )
 
         if result.returncode != 0:
-            console.print(f"[red]Failed to fetch repos: {result.stderr}[/red]")
-            sys.exit(1)
+            detail = (
+                result.stderr.strip()
+                or result.stdout.strip()
+                or f"glab exited with {result.returncode}"
+            )
+            raise click.ClickException(f"Failed to fetch repos: {detail}")
 
         repos = json.loads(result.stdout) if result.stdout else []
         if not repos:
@@ -98,22 +121,6 @@ def _filter_group_repositories(
 
     console.print(f"Filtering down to {len(filtered)} group repositories")
     return filtered
-
-
-def _ensure_ghq_is_available() -> None:
-    """Exit with a helpful error if ghq is missing."""
-    ghq_available = (
-        subprocess.run(
-            ["which", "ghq"],
-            capture_output=True,
-            check=False,
-        ).returncode
-        == 0
-    )
-
-    if not ghq_available:
-        console.print("[yellow]ghq not found[/yellow]")
-        sys.exit(1)
 
 
 def _host_netloc(host: str) -> str:
@@ -257,6 +264,8 @@ def main(
     host: str,
 ) -> None:
     """Clone or fetch all accessible GitLab repositories in ghq."""
+    _require_commands("ghq", "git")
+    ghq_roots = _ghq_roots()
     all_repos = _fetch_repositories(host)
     if not all_repos:
         console.print("[yellow]No repositories found[/yellow]")
@@ -264,10 +273,6 @@ def main(
 
     console.print(f"Found {len(all_repos)} repositories total")
     filtered_repos = _filter_group_repositories(all_repos, include_dummy_test)
-    _ensure_ghq_is_available()
-    ghq_roots = subprocess.check_output(
-        ["ghq", "root", "--all"], text=True
-    ).splitlines()
 
     with Progress() as progress:
         task = progress.add_task("Processing repos...", total=len(filtered_repos))

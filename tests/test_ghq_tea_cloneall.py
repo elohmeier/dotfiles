@@ -60,3 +60,35 @@ def test_cloneall_clones_and_then_fetches_existing_checkout(tmp_path, monkeypatc
     assert result.exit_code == 0, result.output
     assert "fetch" in result.output
     assert "ghq get" not in result.output
+
+
+def test_missing_ghq_fails_before_fetching(monkeypatch):
+    monkeypatch.setattr(
+        ghq_tea_cloneall.shutil,
+        "which",
+        lambda cmd: None if cmd == "ghq" else f"/usr/bin/{cmd}",
+    )
+    monkeypatch.setattr(
+        ghq_tea_cloneall,
+        "_fetch_repositories",
+        lambda _: pytest.fail("should not fetch when ghq is missing"),
+    )
+
+    result = CliRunner().invoke(ghq_tea_cloneall.main, [])
+    assert result.exit_code == 1
+    assert "Missing required command: ghq" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_missing_tea_fails_cleanly(monkeypatch):
+    monkeypatch.setattr(
+        ghq_tea_cloneall.shutil,
+        "which",
+        lambda cmd: None if cmd == "tea" else f"/usr/bin/{cmd}",
+    )
+    monkeypatch.setattr(ghq_tea_cloneall, "_ghq_roots", list)
+
+    result = CliRunner().invoke(ghq_tea_cloneall.main, [])
+    assert result.exit_code == 1
+    assert "Missing required command: tea" in result.output
+    assert "Traceback" not in result.output

@@ -48,3 +48,21 @@ def test_cloneall_finds_checkout_in_url_specific_root(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "fetch" in result.output
     assert "ghq get" not in result.output
+
+
+def test_missing_ghq_fails_before_fetching(monkeypatch):
+    monkeypatch.setattr(
+        ghq_glab_cloneall.shutil,
+        "which",
+        lambda cmd: None if cmd == "ghq" else f"/usr/bin/{cmd}",
+    )
+    monkeypatch.setattr(
+        ghq_glab_cloneall,
+        "_fetch_repositories",
+        lambda _: pytest.fail("should not fetch when ghq is missing"),
+    )
+
+    result = CliRunner().invoke(ghq_glab_cloneall.main, ["--host", "gitlab.example"])
+    assert result.exit_code == 1
+    assert "Missing required command: ghq" in result.output
+    assert "Traceback" not in result.output

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,6 +15,13 @@ from rich.console import Console
 from rich.progress import Progress
 
 console = Console()
+
+
+def _require_commands(*commands: str) -> None:
+    missing = [cmd for cmd in commands if shutil.which(cmd) is None]
+    if missing:
+        noun = "command" if len(missing) == 1 else "commands"
+        raise click.ClickException(f"Missing required {noun}: {', '.join(missing)}")
 
 
 def _get_ssh_url(repo: dict[str, Any]) -> str | None:
@@ -152,6 +160,7 @@ def main(
     parallel: int,
 ) -> None:
     """Clone all Bitbucket Server repositories into ghq."""
+    _require_commands("ghq")
     session = requests.Session()
     session.auth = (username, token)
     if host:

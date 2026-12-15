@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -17,8 +18,26 @@ from rich.progress import Progress
 console = Console()
 
 
+def _require_commands(*commands: str) -> None:
+    missing = [cmd for cmd in commands if shutil.which(cmd) is None]
+    if missing:
+        noun = "command" if len(missing) == 1 else "commands"
+        raise click.ClickException(f"Missing required {noun}: {', '.join(missing)}")
+
+
+def _ghq_roots() -> list[str]:
+    result = subprocess.run(
+        ["ghq", "root", "--all"], capture_output=True, check=False, text=True
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "ghq root failed"
+        raise click.ClickException(detail)
+    return result.stdout.splitlines()
+
+
 def _fetch_repositories(login: str | None) -> list[dict[str, Any]]:
     """Return all repositories accessible to the configured tea login."""
+    _require_commands("tea")
     console.print("Fetching repositories...")
     all_repos: list[dict[str, Any]] = []
     login_args = ["--login", login] if login else []
@@ -32,10 +51,17 @@ def _fetch_repositories(login: str | None) -> list[dict[str, Any]]:
             text=True,
         )
         if result.returncode != 0:
-            console.print(f"[red]Failed to fetch repos: {result.stderr}[/red]")
-            sys.exit(1)
+            detail = (
+                result.stderr.strip()
+                or result.stdout.strip()
+                or f"tea exited with {result.returncode}"
+            )
+            raise click.ClickException(f"Failed to fetch repos: {detail}")
 
-        repos = json.loads(result.stdout) if result.stdout else []
+        try:
+            repos = json.loads(result.stdout) if result.stdout else []
+        except json.JSONDecodeError as exc:
+            raise click.ClickException(f"Invalid JSON from tea: {exc}") from None
         if not repos:
             break
 
@@ -143,6 +169,8 @@ def main(
     parallel: int,
 ) -> None:
     """Clone or fetch all accessible Forgejo/Gitea repositories in ghq."""
+    _require_commands("ghq", "git")
+    ghq_roots = _ghq_roots()
     repos = _fetch_repositories(login)
     if owner:
         owners = {o.lower() for o in owner}
@@ -160,9 +188,6 @@ def main(
         sys.exit(0)
 
     console.print(f"Found {len(repos)} repositories")
-    ghq_roots = subprocess.check_output(
-        ["ghq", "root", "--all"], text=True
-    ).splitlines()
     failed: list[str] = []
 
     with Progress() as progress:
