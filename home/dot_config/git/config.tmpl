@@ -133,5 +133,11 @@ signingKey = "0x807BC3355DA0F069"
     path = ~/.config/git/github.gitconfig
 {{ end }}
 
+{{- if .enableEmail }}
+
+[include]
+    path = ~/.config/git/sendemail.gitconfig
+{{- end }}
+
 [include]
     path = ~/.config/git/local.gitconfig
