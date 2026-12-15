@@ -213,7 +213,7 @@ local function create_sidebar(tab, origin)
     browse(sidebar.dir, entry and entry.path)
   end
 
-  vim.keymap.set("n", "<CR>", function()
+  local function open()
     local entry = selected_entry()
     if not entry then
       return
@@ -232,6 +232,16 @@ local function create_sidebar(tab, origin)
       or api.nvim_open_win(api.nvim_create_buf(true, false), false, { split = "right", win = win })
     api.nvim_set_current_win(editor)
     vim.cmd.edit({ args = { entry.path }, magic = { file = false, bar = false } })
+  end
+
+  vim.keymap.set("n", "<CR>", open, { buffer = buf, desc = "Open file or toggle folder" })
+  vim.keymap.set({ "n", "i" }, "<2-LeftMouse>", function()
+    local pos = vim.fn.getmousepos()
+    if pos.winid == win and pos.line > 0 and vim.fn.screenpos(win, pos.line, 1).row == pos.screenrow then
+      vim.cmd.stopinsert()
+      api.nvim_win_set_cursor(win, { pos.line, 0 })
+      open()
+    end
   end, { buffer = buf, desc = "Open file or toggle folder" })
 
   vim.keymap.set("n", ".", function()
