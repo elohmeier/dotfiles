@@ -149,7 +149,7 @@ def test_worktree_cleanup_and_safety_checks(
     }
 
 
-def test_checks_origin_main_when_local_main_behind_and_skips_checked_out(
+def test_checks_origin_main_and_switches_checked_out_branch(
     repo: Path,
 ) -> None:
     # Create two branches and merge one via a second clone into origin/main
@@ -165,11 +165,57 @@ def test_checks_origin_main_when_local_main_behind_and_skips_checked_out(
     git(other, "push", "origin", "main")
 
     # Main repo is on feat/current (merged into main) and local main is behind origin/main
-    res = CliRunner().invoke(main, ["--fetch", "--yes", str(repo)])
+    dry = CliRunner().invoke(main, ["--fetch", "--dry-run", str(repo)])
+    assert dry.exit_code == 0, dry.output
+    assert "merged (switch to main)" in dry.output
+    assert "Dry run: would switch to main and remove 2 branches." in dry.output
+
+    declined = CliRunner().invoke(main, [str(repo)], input="n\n")
+    assert declined.exit_code == 0, declined.output
+    assert "Switch to main and remove 2 branches?" in declined.output
+    assert git(repo, "branch", "--show-current") == "feat/current"
+    assert branches(repo) == {"main", "feat/current", "feat/merged-remote"}
+
+    res = CliRunner().invoke(main, [str(repo)], input="y\n")
+    assert res.exit_code == 0, res.output
+    assert "Switch to main and remove 2 branches?" in res.output
+    assert "Switched to main and removed 2 branches." in res.output
+    assert git(repo, "branch", "--show-current") == "main"
+    assert branches(repo) == {"main"}
+
+
+def test_skips_checked_out_branch_when_dirty_or_target_in_worktree(
+    repo: Path,
+) -> None:
+    git(repo, "switch", "-c", "feat/current")
+    (repo / "dirty.txt").write_text("wip\n")
+
+    res = CliRunner().invoke(main, ["--yes", str(repo)])
+    assert res.exit_code == 0, res.output
+    assert "skip (checked out, dirty)" in res.output
+    assert git(repo, "branch", "--show-current") == "feat/current"
+    assert branches(repo) == {"main", "feat/current"}
+
+    (repo / "dirty.txt").unlink()
+    wt_main = repo.parent / "wt-main"
+    git(repo, "worktree", "add", str(wt_main), "main")
+
+    res = CliRunner().invoke(main, ["--yes", str(repo)])
     assert res.exit_code == 0, res.output
     assert "skip (checked out)" in res.output
-    assert "Removed 1 branch." in res.output
+    assert git(repo, "branch", "--show-current") == "feat/current"
     assert branches(repo) == {"main", "feat/current"}
+
+
+def test_switches_to_remote_default_when_local_main_missing(repo: Path) -> None:
+    git(repo, "switch", "-c", "feat/current")
+    git(repo, "branch", "-D", "main")
+
+    res = CliRunner().invoke(main, ["--yes", str(repo)])
+    assert res.exit_code == 0, res.output
+    assert "Switched to main and removed 1 branch." in res.output
+    assert git(repo, "branch", "--show-current") == "main"
+    assert branches(repo) == {"main"}
 
 
 def test_scans_directory_of_multiple_repos_and_custom_base(repo: Path) -> None:

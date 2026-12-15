@@ -28,6 +28,7 @@ class Item:
     reason: str
     skip: bool = False
     worktree: Worktree | None = None
+    switch_to: str | None = None
 
 
 def git(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -102,7 +103,20 @@ def default_branch(repo: Path) -> str | None:
     return None
 
 
-def resolve_base(repo: Path, base: str | None) -> tuple[set[str], list[str]] | None:
+def switch_target(repo: Path, base: str | None, default: str | None) -> str | None:
+    candidates = [base.removeprefix("origin/")] if base else []
+    if default and default not in candidates:
+        candidates.append(default)
+    for cand in candidates:
+        for ref in (f"refs/heads/{cand}", f"refs/remotes/origin/{cand}"):
+            if git(repo, "show-ref", "--verify", "--quiet", ref).returncode == 0:
+                return cand
+    return None
+
+
+def resolve_base(
+    repo: Path, base: str | None
+) -> tuple[set[str], list[str], str | None] | None:
     default = default_branch(repo)
     protected = {default} if default else set()
     if base:
@@ -113,7 +127,11 @@ def resolve_base(repo: Path, base: str | None) -> tuple[set[str], list[str]] | N
             != 0
         ):
             return None
-        return protected | {base, base.removeprefix("origin/")}, [base]
+        return (
+            protected | {base, base.removeprefix("origin/")},
+            [base],
+            switch_target(repo, base, default),
+        )
     if not default:
         return None
 
@@ -125,7 +143,7 @@ def resolve_base(repo: Path, base: str | None) -> tuple[set[str], list[str]] | N
         if res.returncode == 0 and sha not in seen:
             seen.add(sha)
             targets.append(ref)
-    return (protected, targets) if targets else None
+    return (protected, targets, switch_target(repo, None, default)) if targets else None
 
 
 def merge_status(repo: Path, ref: str, targets: list[str]) -> str | None:
@@ -178,7 +196,7 @@ def plan_repo(
         return [
             Item(repo, "repo", format_path(repo, root), "no base branch", skip=True)
         ]
-    protected, targets = resolved
+    protected, targets, switch_to = resolved
 
     wts = list_worktrees(repo)
     branch_wt = {wt.branch: wt for wt in wts if wt.branch}
@@ -240,7 +258,14 @@ def plan_repo(
             continue
         wt = branch_wt.get(branch)
         if wt and wt.is_main:
-            items.append(Item(repo, "branch", branch, "checked out", skip=True))
+            if is_dirty(wt.path):
+                items.append(
+                    Item(repo, "branch", branch, "checked out, dirty", skip=True)
+                )
+            elif switch_to and switch_to not in branch_wt:
+                items.append(Item(repo, "branch", branch, reason, switch_to=switch_to))
+            else:
+                items.append(Item(repo, "branch", branch, "checked out", skip=True))
         elif wt and wt.path in skipped_wt_reason:
             items.append(
                 Item(
@@ -274,6 +299,34 @@ def summary_parts(wt_count: int, br_count: int) -> str:
         if c and (p := plural(c, w))
     ]
     return " and ".join(parts)
+
+
+def switch_phrase(targets: list[str], multi: bool, past: bool = False) -> str:
+    verb = "switched" if past else "switch"
+    if not multi:
+        return f"{verb} to {targets[0]}"
+    if len(set(targets)) == 1:
+        return f"{verb} {plural(len(targets), 'repo')} to {targets[0]}"
+    return f"{verb} {plural(len(targets), 'repo')}"
+
+
+def action_summary(
+    switched: list[str],
+    wt_count: int,
+    br_count: int,
+    multi: bool,
+    past: bool = False,
+) -> str:
+    parts: list[str] = []
+    if switched:
+        parts.append(switch_phrase(switched, multi, past=past))
+    if removed := summary_parts(wt_count, br_count):
+        parts.append(f"{'removed' if past else 'remove'} {removed}")
+    return " and ".join(parts)
+
+
+def sentence(text: str) -> str:
+    return f"{text[0].upper()}{text[1:]}" if text else ""
 
 
 @click.command()
@@ -324,9 +377,14 @@ def main(
         kind_style = (
             "dim" if item.skip else ("yellow" if item.kind == "worktree" else "cyan")
         )
-        status_cell = (
-            f"[dim]skip ({item.reason})[/]" if item.skip else f"[green]{item.reason}[/]"
-        )
+        if item.skip:
+            status_cell = f"[dim]skip ({item.reason})[/]"
+        elif item.switch_to:
+            status_cell = (
+                f"[green]{item.reason}[/] [yellow](switch to {item.switch_to})[/]"
+            )
+        else:
+            status_cell = f"[green]{item.reason}[/]"
         row = [f"[{kind_style}]{item.kind}[/]", item.target, status_cell]
         if multi:
             row.insert(0, format_path(item.repo, root))
@@ -340,15 +398,17 @@ def main(
         console.print("Nothing to remove.")
         return
 
-    desc = summary_parts(len(wt_items), len(br_items))
+    planned_switches = [i.switch_to for i in br_items if i.switch_to]
+    desc = action_summary(planned_switches, len(wt_items), len(br_items), multi)
     if dry_run:
-        console.print(f"Dry run: would remove {desc}.")
+        console.print(f"Dry run: would {desc}.")
         return
-    if not yes and not click.confirm(f"Remove {desc}?", default=True):
+    if not yes and not click.confirm(f"{sentence(desc)}?", default=True):
         return
 
     pruned_ok: dict[Path, bool] = {}
     failed_branches: set[tuple[Path, str]] = set()
+    switched_targets: list[str] = []
     removed_wt = 0
     removed_br = 0
     failed = False
@@ -382,6 +442,29 @@ def main(
     for item in br_items:
         if (item.repo, item.target) in failed_branches:
             continue
+        if item.switch_to:
+            has_local = (
+                git(
+                    item.repo,
+                    "show-ref",
+                    "--verify",
+                    "--quiet",
+                    f"refs/heads/{item.switch_to}",
+                ).returncode
+                == 0
+            )
+            res = (
+                git(item.repo, "switch", item.switch_to)
+                if has_local
+                else git(item.repo, "switch", "-t", f"origin/{item.switch_to}")
+            )
+            if res.returncode != 0:
+                console.print(
+                    f"[red]Failed to switch to {item.switch_to}: {res.stderr.strip()}[/]"
+                )
+                failed = True
+                continue
+            switched_targets.append(item.switch_to)
         res = git(item.repo, "branch", "-D", "--", item.target)
         if res.returncode != 0:
             console.print(
@@ -391,8 +474,10 @@ def main(
         else:
             removed_br += 1
 
-    if removed_wt or removed_br:
-        console.print(f"Removed {summary_parts(removed_wt, removed_br)}.")
+    if summary := action_summary(
+        switched_targets, removed_wt, removed_br, multi, past=True
+    ):
+        console.print(f"{sentence(summary)}.")
     if failed:
         raise SystemExit(1)
 
