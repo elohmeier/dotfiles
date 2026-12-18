@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -50,8 +51,15 @@ def render_cleanup(tools, tmp_path):
     chezmoi = shutil.which("chezmoi")
     if not chezmoi:
         pytest.skip("chezmoi required")
-    for name in ("cargo-sweep", "podman", "npm", "pnpm", "brew"):
+    for name in ("cargo-sweep", "podman", "npm", "go", "limactl", "brew"):
         stub(name, f'printf \'{name} %s\\n\' "$*" >> "$CLEANUP_LOG"')
+    pnpm_store = home / "pnpm-store/v11"
+    stub(
+        "pnpm",
+        'if [ "${1:-}" = store ] && [ "${2:-}" = path ]; then '
+        f"printf '%s\\n' '{pnpm_store}'; exit 0; fi\n"
+        'printf \'pnpm %s\\n\' "$*" >> "$CLEANUP_LOG"',
+    )
     stub(
         "uv",
         'if [ "${1:-}" = cache ] && [ "${2:-}" = dir ]; then '
@@ -73,7 +81,7 @@ def render_cleanup(tools, tmp_path):
     rustup_bin.mkdir(parents=True)
     rustup_cargo = rustup_bin / "rustup-cargo"
     rustup_cargo.write_text(
-        f"#!/bin/sh\nprintf '%s\\n' '{{\"target_directory\":\"{project}/target\"}}'\n"
+        '#!/bin/sh\nprintf \'{"target_directory":"%s/target"}\\n\' "$PWD"\n'
     )
     rustup_cargo.chmod(0o755)
     stub("cargo", 'test "$RUSTUP_AUTO_INSTALL" = 0 && exec rustup-cargo "$@"')
@@ -118,12 +126,13 @@ def test_cleanup_uses_local_stores_and_preserves_volumes(tools, tmp_path):
     else:
         assert len(prunes) == 3
     assert all(f"--host {docker_host}" in x for x in prunes[:3])
-    assert "--max-used-space 40GB" in prunes[0]
+    assert "--max-used-space 20GB" in prunes[0]
     assert all("--filter until=168h" in x for x in prunes[1:])
     assert all("--volumes" not in x and "volume prune" not in x for x in prunes)
-    assert any("sweep --maxsize 40GB" in x for x in commands)
+    assert any("sweep --maxsize 20GB" in x for x in commands)
     assert all(
-        not line.startswith(("uv ", "npm ", "pnpm ", "brew ")) for line in commands
+        not line.startswith(("uv ", "npm ", "pnpm ", "go ", "limactl ", "brew "))
+        for line in commands
     )
 
 
@@ -141,8 +150,24 @@ def test_package_cache_cleanup_runs_independently(tools, tmp_path, npm_status):
         "uv cache prune",
         "npm cache verify",
         "pnpm store prune",
+        "go clean -cache",
+        "go clean -modcache",
+        "limactl prune --keep-referred",
         "brew cleanup --prune=30",
     ]
+
+
+def test_package_cache_cleanup_removes_legacy_pnpm_stores(tools, tmp_path):
+    home, _log, env, _stub, _docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
+    for version in ("v3", "v10", "v11"):
+        (home / "pnpm-store" / version).mkdir(parents=True)
+    subprocess.run([str(script), "--package-caches", "--dry-run"], env=env, check=True)
+    assert (home / "pnpm-store/v10").exists()
+    subprocess.run([str(script), "--package-caches"], env=env, check=True)
+    assert not (home / "pnpm-store/v3").exists()
+    assert not (home / "pnpm-store/v10").exists()
+    assert (home / "pnpm-store/v11").exists()
 
 
 def test_package_cache_cleanup_skips_busy_uv_cache(tools, tmp_path):
@@ -166,8 +191,97 @@ def test_package_cache_cleanup_skips_busy_uv_cache(tools, tmp_path):
     assert log.read_text().splitlines() == [
         "npm cache verify",
         "pnpm store prune",
+        "go clean -cache",
+        "go clean -modcache",
+        "limactl prune --keep-referred",
         "brew cleanup --prune=30",
     ]
+
+
+def test_cleanup_prunes_cargo_new_layout_and_nested_projects(tools, tmp_path):
+    home, log, env, _stub, _docker_host = tools
+    script, project, _docker_host = render_cleanup(tools, tmp_path)
+    # Workspace member under project should not trigger a duplicate sweep.
+    member = project / "member"
+    member.mkdir()
+    (member / "Cargo.toml").write_text("")
+    # Standalone nested crate (e.g. repo/engine/Cargo.toml) should be swept.
+    nested = home / "repos/host/owner/polyglot/engine"
+    (nested / "target/debug").mkdir(parents=True)
+    (nested / "Cargo.toml").write_text("")
+
+    now = time.time()
+    old_31d = now - 31 * 86400
+    old_8d = now - 8 * 86400
+    old_2d = now - 2 * 86400
+
+    build = project / "target/debug/build/sp-api"
+    for name, mtime in (("old31", old_31d), ("old2", old_2d), ("fresh", now)):
+        fp = build / name / "fingerprint"
+        fp.mkdir(parents=True)
+        os.utime(fp, (mtime, mtime))
+
+    inc = project / "target/debug/incremental"
+    for name, mtime in (("inc8", old_8d), ("inc2", old_2d), ("incfresh", now)):
+        entry = inc / name
+        entry.mkdir(parents=True)
+        os.utime(entry, (mtime, mtime))
+
+    subprocess.run([str(script), "--dry-run"], env=env, check=True)
+    assert (build / "old31").exists()
+    assert (inc / "inc8").exists()
+
+    subprocess.run([str(script)], env=env, check=True)
+    sweeps = [line for line in log.read_text().splitlines() if "cargo-sweep" in line]
+    assert sweeps == [
+        f"cargo-sweep sweep --maxsize 20GB {project}",
+        f"cargo-sweep sweep --maxsize 20GB {nested}",
+    ]
+    assert not (build / "old31").exists()
+    assert (build / "old2").exists()
+    assert (build / "fresh").exists()
+    assert not (inc / "inc8").exists()
+    assert (inc / "inc2").exists()
+    assert (inc / "incfresh").exists()
+
+    # Over budget: prune build units and incremental sessions older than 1 day.
+    (build / "old2" / "out").mkdir()
+    (build / "old2" / "out" / "blob").write_bytes(b"x" * 4096)
+    subprocess.run(
+        [str(script)], env={**env, "DEV_CLEANUP_CARGO_MAX_KB": "1"}, check=True
+    )
+    assert not (build / "old2").exists()
+    assert (build / "fresh").exists()
+    assert not (inc / "inc2").exists()
+    assert (inc / "incfresh").exists()
+
+
+def test_cleanup_prunes_stale_macos_cache_targets(tools, tmp_path):
+    if sys.platform != "darwin":
+        pytest.skip("macOS stale cache target cleanup")
+    home, _log, env, _stub, _docker_host = tools
+    script, _project, _docker_host = render_cleanup(tools, tmp_path)
+    old = time.time() - 31 * 86400
+    stale_dirs = [
+        home / ".cache/old-target",
+        home / ".cache/proj/engine-target",
+        home / "Library/Developer/Xcode/DerivedData/OldApp",
+    ]
+    for path in stale_dirs:
+        path.mkdir(parents=True)
+        marker = path / "artifact"
+        marker.write_text("stale")
+        os.utime(marker, (old, old))
+        os.utime(path, (old, old))
+    fresh = home / ".cache/fresh-target"
+    fresh.mkdir(parents=True)
+    (fresh / "artifact").write_text("active")
+
+    subprocess.run([str(script), "--dry-run"], env=env, check=True)
+    assert all(path.exists() for path in stale_dirs)
+    subprocess.run([str(script)], env=env, check=True)
+    assert all(not path.exists() for path in stale_dirs)
+    assert fresh.exists()
 
 
 def test_cleanup_skips_a_busy_cargo_target(tools, tmp_path):

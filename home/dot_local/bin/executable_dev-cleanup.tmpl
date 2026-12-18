@@ -19,6 +19,8 @@ exec </dev/null
 export PATH="{{ dir . }}:$PATH"
 {{- end }}
 
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}"
+
 try_lock() {
 {{- if lookPath "flock" }}
     "{{ lookPath "flock" }}" -n "$1"
@@ -35,9 +37,41 @@ run() {
     fi
 }
 
+prune_dirs() {
+    local base=$1 mindepth=$2 maxdepth=$3 days=$4 marker=${5:-}
+    [ -d "$base" ] || return 0
+    local -a dirs=()
+    local dir
+    if [ -n "$marker" ]; then
+        while IFS= read -r -d '' dir; do
+            dirs+=("$(dirname "$dir")")
+        done < <(find "$base" -mindepth "$((mindepth + 1))" -maxdepth "$((maxdepth + 1))" -type d -name "$marker" -mtime "+$days" -print0)
+    else
+        while IFS= read -r -d '' dir; do
+            dirs+=("$dir")
+        done < <(find "$base" -mindepth "$mindepth" -maxdepth "$maxdepth" -type d -mtime "+$days" -print0)
+    fi
+    ((${#dirs[@]})) || return 0
+    printf ' prune %s (%d dirs >%dd)\n' "$base" "${#dirs[@]}" "$days"
+    if [ "$dry_run" = false ]; then
+        printf '%s\0' "${dirs[@]}" | xargs -0 rm -rf
+        if [ "$mindepth" -gt 1 ]; then
+            find "$base" -mindepth 1 -maxdepth "$((mindepth - 1))" -type d -empty -delete 2>/dev/null || true
+        fi
+    fi
+}
+
+prune_stale_tree() {
+    local dir=$1 days=$2
+    [ -d "$dir" ] || return 0
+    if [ -z "$(find "$dir" -mtime "-$days" -print -quit 2>/dev/null)" ]; then
+        run rm -rf "$dir"
+    fi
+}
+
 if [ "$dry_run" = false ]; then
-    mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
-    exec 9>"${XDG_CACHE_HOME:-$HOME/.cache}/dev-cleanup.lock"
+    mkdir -p "$cache_dir"
+    exec 9>"$cache_dir/dev-cleanup.lock"
     try_lock 9 || exit 0
 fi
 
@@ -56,6 +90,20 @@ if [ "$package_caches" = true ]; then
     {{- end }}
     {{- with lookPath "pnpm" }}
     run "{{ . }}" store prune || cleanup_status=1
+    pnpm_store=$("{{ . }}" store path 2>/dev/null || true)
+    if [ -n "$pnpm_store" ] && [ -d "$(dirname "$pnpm_store")" ]; then
+        for old_store in "$(dirname "$pnpm_store")"/v*; do
+            [ -d "$old_store" ] && [ "$old_store" != "$pnpm_store" ] || continue
+            run rm -rf "$old_store" || cleanup_status=1
+        done
+    fi
+    {{- end }}
+    {{- with lookPath "go" }}
+    run "{{ . }}" clean -cache || cleanup_status=1
+    run "{{ . }}" clean -modcache || cleanup_status=1
+    {{- end }}
+    {{- with lookPath "limactl" }}
+    run "{{ . }}" prune --keep-referred || cleanup_status=1
     {{- end }}
     {{- with lookPath "brew" }}
     run "{{ . }}" cleanup --prune=30 || cleanup_status=1
@@ -63,21 +111,30 @@ if [ "$package_caches" = true ]; then
     exit "$cleanup_status"
 fi
 
-{{ if and (lookPath "cargo-sweep") (lookPath "cargo") (lookPath "jq") -}}
+{{ if and (lookPath "cargo") (lookPath "jq") -}}
 export PATH="{{ dir (lookPath "cargo") }}:${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 export RUSTUP_AUTO_INSTALL=0
+cargo_max_kb="${DEV_CLEANUP_CARGO_MAX_KB:-20971520}"
+declare -A seen_targets=()
 for manifest in "$HOME"/repos/*/*/*/Cargo.toml \
+    "$HOME"/repos/*/*/*/*/Cargo.toml \
     "$HOME"/repos/*/*/*/.claude/worktrees/*/Cargo.toml \
-    "${XDG_CACHE_HOME:-$HOME/.cache}"/*/Cargo.toml; do
+    "$cache_dir"/*/Cargo.toml; do
     [ -f "$manifest" ] || continue
+    project_dir=$(dirname "$manifest")
+    if [[ "$manifest" == "$HOME"/repos/*/*/*/*/Cargo.toml ]] \
+        && [ -f "$(dirname "$project_dir")/Cargo.toml" ]; then
+        continue
+    fi
+    if ! target=$(cd "$project_dir" && "{{ lookPath "cargo" }}" metadata --frozen --no-deps --format-version 1 \
+        | "{{ lookPath "jq" }}" -er .target_directory); then
+        printf 'Skipping Cargo sweep for %s because Cargo metadata failed\n' "$project_dir" >&2
+        continue
+    fi
+    [ -d "$target" ] && [ -z "${seen_targets[$target]:-}" ] || continue
+    seen_targets[$target]=1
     (
-        cd "$(dirname "$manifest")"
-        if ! target=$("{{ lookPath "cargo" }}" metadata --frozen --no-deps --format-version 1 \
-            | "{{ lookPath "jq" }}" -er .target_directory); then
-            printf 'Skipping Cargo sweep for %s because Cargo metadata failed\n' "$PWD" >&2
-            exit 0
-        fi
-        [ -d "$target" ] || exit 0
+        cd "$project_dir"
         if [ "$dry_run" = false ]; then
             # Respect Cargo's profile locks; skip projects with active builds.
             for lock_file in "$target"/*/.cargo-{lock,build-lock,artifact-lock} \
@@ -90,8 +147,34 @@ for manifest in "$HOME"/repos/*/*/*/Cargo.toml \
                 fi
             done
         fi
-        run "{{ lookPath "cargo-sweep" }}" sweep --maxsize 40GB "$PWD"
+        {{- with lookPath "cargo-sweep" }}
+        run "{{ . }}" sweep --maxsize 20GB "$PWD"
+        {{- end }}
+        for profile in "$target"/* "$target"/*/*; do
+            [ -d "$profile" ] || continue
+            prune_dirs "$profile/incremental" 1 1 7
+            prune_dirs "$profile/build" 2 2 30 fingerprint
+        done
+        target_kb=$(du -sk "$target" | awk '{print $1}')
+        if ((target_kb > cargo_max_kb)); then
+            for profile in "$target"/* "$target"/*/*; do
+                [ -d "$profile" ] || continue
+                prune_dirs "$profile/incremental" 1 1 1
+                prune_dirs "$profile/build" 2 2 1 fingerprint
+            done
+        fi
     )
+done
+{{ end -}}
+
+{{ if eq .chezmoi.os "darwin" -}}
+for stale in "$cache_dir"/*-target "$cache_dir"/*/*-target \
+    "$HOME/repos/github.com/elohmeier/director64/build" \
+    "$HOME/Library/Developer/Xcode/DerivedData"/*; do
+    prune_stale_tree "$stale" 30
+done
+for stale in /tmp/exv-target /tmp/tlcm-*; do
+    prune_stale_tree "$stale" 7
 done
 {{ end -}}
 
@@ -100,13 +183,13 @@ done
 docker_host=$("{{ . }}" context inspect --format '{{ "{{.Endpoints.docker.Host}}" }}' 2>/dev/null || true)
 if [[ "$docker_host" == unix://* ]] && [ -S "${docker_host#unix://}" ] \
     && "{{ . }}" --host "$docker_host" info >/dev/null 2>&1; then
-    run "{{ . }}" --host "$docker_host" builder prune --all --force --max-used-space 40GB
+    run "{{ . }}" --host "$docker_host" builder prune --all --force --max-used-space 20GB
     run "{{ . }}" --host "$docker_host" container prune --force --filter until=168h
     run "{{ . }}" --host "$docker_host" image prune --all --force --filter until=168h
 fi
 {{- else }}
 if "{{ . }}" --host unix:///var/run/docker.sock info >/dev/null 2>&1; then
-    run "{{ . }}" --host unix:///var/run/docker.sock builder prune --all --force --max-used-space 40GB
+    run "{{ . }}" --host unix:///var/run/docker.sock builder prune --all --force --max-used-space 20GB
     run "{{ . }}" --host unix:///var/run/docker.sock container prune --force --filter until=168h
     run "{{ . }}" --host unix:///var/run/docker.sock image prune --all --force --filter until=168h
 fi
