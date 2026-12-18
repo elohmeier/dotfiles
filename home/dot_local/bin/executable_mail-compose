@@ -2,11 +2,13 @@
 
 ObjC.import("Foundation");
 
-const usage = `usage: mail-compose --to ADDRESS [--to ADDRESS ...] --subject SUBJECT
+const usage = `usage: mail-compose [--from ADDRESS] --to ADDRESS [--to ADDRESS ...]
+                    [--cc ADDRESS ...] [--bcc ADDRESS ...] --subject SUBJECT
                     (--body TEXT | --body-file FILE) [--signature NAME|none]
                     [--attach FILE ...]
+       mail-compose --list-accounts | --list-signatures
 
-Open an unsent message in Mail.app for review. Repeat --to and --attach as needed.`;
+Open an unsent message in Mail.app for review. Repeat --to, --cc, --bcc, and --attach as needed.`;
 
 function filePath(value) {
   let path = ObjC.unwrap($(value).stringByExpandingTildeInPath);
@@ -21,14 +23,38 @@ function filePath(value) {
 }
 
 function run(argv) {
-  const options = { to: [], attachments: [] };
+  const options = { to: [], cc: [], bcc: [], attachments: [] };
 
   for (let i = 0; i < argv.length; i++) {
     const option = argv[i];
     if (option === "-h" || option === "--help") return usage;
+    if (option === "--list-accounts") {
+      return JSON.stringify(
+        Application("Mail")
+          .accounts()
+          .map((account) => ({
+            name: account.name(),
+            emails: account.emailAddresses(),
+          })),
+        null,
+        2,
+      );
+    }
+    if (option === "--list-signatures") {
+      return JSON.stringify(
+        Application("Mail")
+          .signatures()
+          .map((sig) => sig.name()),
+        null,
+        2,
+      );
+    }
     if (
       ![
+        "--from",
         "--to",
+        "--cc",
+        "--bcc",
         "--subject",
         "--body",
         "--body-file",
@@ -41,6 +67,8 @@ function run(argv) {
     const value = argv[++i];
     if (value === undefined) throw new Error(`missing value for ${option}`);
     if (option === "--to") options.to.push(value);
+    else if (option === "--cc") options.cc.push(value);
+    else if (option === "--bcc") options.bcc.push(value);
     else if (option === "--attach") options.attachments.push(value);
     else options[option.slice(2).replace("-", "")] = value;
   }
@@ -67,11 +95,13 @@ function run(argv) {
   if (options.signature !== undefined && options.signature !== "none" && !signature) {
     throw new Error(`unknown Mail signature: ${options.signature}`);
   }
-  const message = Mail.OutgoingMessage({
+  const props = {
     subject: options.subject,
     content: options.body,
     visible: true,
-  });
+  };
+  if (options.from !== undefined) props.sender = options.from;
+  const message = Mail.OutgoingMessage(props);
   Mail.outgoingMessages.push(message);
   if (options.signature !== undefined) {
     message.messageSignature = signature;
@@ -79,6 +109,12 @@ function run(argv) {
   }
   options.to.forEach((address) =>
     message.toRecipients.push(Mail.ToRecipient({ address })),
+  );
+  options.cc.forEach((address) =>
+    message.ccRecipients.push(Mail.CcRecipient({ address })),
+  );
+  options.bcc.forEach((address) =>
+    message.bccRecipients.push(Mail.BccRecipient({ address })),
   );
   attachments.forEach((path) =>
     message.content.attachments.push(Mail.Attachment({ fileName: Path(path) })),

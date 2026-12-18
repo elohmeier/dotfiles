@@ -50,6 +50,7 @@ directories as described in the [sandbox documentation](../home/dot_config/pi-le
 | `human-centered-design`     | Human-centered design and usability reviews          |
 | `kanboard`                  | Inspect and change Kanboard boards and tasks         |
 | `layerchart`                | LayerChart visualizations for Svelte                 |
+| `mail-compose`              | Draft emails and msgvault replies in Apple Mail.app  |
 | `msgvault`                  | Search emails in the msgvault archive                |
 | `n64`                       | Build, debug, and validate N64 homebrew              |
 | `opendataloader-pdf`        | Extract text and tables from PDFs                    |

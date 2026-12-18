@@ -35,13 +35,15 @@ Gmail-like query syntax:
 - `larger:5M` / `smaller:100K` - size filters
 - Bare words and `"quoted phrases"` for full-text search
 
-### Show Message Detail
+### Show Message Detail & Thread
 
 ```bash
 msgvault show-message <id> [--json]
+msgvault show-thread <id> [--json]
+msgvault export-eml <id> -o msg.eml
 ```
 
-Shows full message content including body, headers, attachments.
+Shows full message content including body, headers, attachments (`show-message`), chronological thread history (`show-thread`), or raw RFC 5322 headers such as `Reply-To` (`export-eml`).
 
 ### Aggregation Commands
 
