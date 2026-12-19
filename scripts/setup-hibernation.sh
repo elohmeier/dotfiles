@@ -160,7 +160,7 @@ apply_selinux_label() {
 	fi
 
 	local fcontext_pat="${SWAP_DIR}(/.*)?"
-	if ! sudo semanage fcontext -l 2>/dev/null | grep -qF "$fcontext_pat"; then
+	if ! grep -qF "$fcontext_pat" < <(sudo semanage fcontext -l 2>/dev/null); then
 		sudo semanage fcontext -a -t swapfile_t "$fcontext_pat"
 		ok "registered fcontext: ${fcontext_pat} -> swapfile_t"
 	else
@@ -171,7 +171,7 @@ apply_selinux_label() {
 }
 
 enable_swap() {
-	if ! swapon --show=NAME --noheadings | grep -qx "$SWAP_PATH"; then
+	if ! grep -qx "$SWAP_PATH" < <(swapon --show=NAME --noheadings); then
 		sudo swapon "$SWAP_PATH"
 		ok "activated ${SWAP_PATH}"
 	else
@@ -233,7 +233,7 @@ configure_sleep_behavior() {
 		ok "${sleep_conf} already up to date (HibernateDelaySec=${hibernate_delay})"
 	fi
 
-	if systemd-inhibit --list 2>/dev/null | grep -E 'handle-lid-switch' | grep -qiE 'gnome|gsd'; then
+	if grep -qiE 'gnome|gsd' < <(systemd-inhibit --list 2>/dev/null | grep -E 'handle-lid-switch'); then
 		warn "GNOME holds a handle-lid-switch inhibitor; lid action may not trigger logind's handler"
 		warn "  'systemctl suspend-then-hibernate' still works manually"
 	fi

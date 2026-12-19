@@ -57,5 +57,5 @@ if ! gh auth status -h github.com >/dev/null 2>&1; then
 fi
 gh api -i user | grep -iE '^x-oauth-scopes:.*(admin|write):public_key' >/dev/null ||
     gh auth refresh -h github.com -s admin:public_key
-gh api user/keys --jq '.[].key' | grep -qF "$(cut -d' ' -f2 "$key.pub")" ||
+grep -qF "$(cut -d' ' -f2 "$key.pub")" < <(gh api user/keys --jq '.[].key') ||
     gh ssh-key add "$key.pub" -t "$(hostname) TPM"

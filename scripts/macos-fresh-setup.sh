@@ -42,7 +42,7 @@ check_not_root() {
 # Check if user exists
 user_exists() {
     local username=$1
-    dscl . -list /Users | grep -q "^${username}$"
+    grep -q "^${username}$" < <(dscl . -list /Users)
 }
 
 # Verify current user is admin
@@ -69,7 +69,7 @@ get_standard_users() {
     # Find non-admin users
     standard_users=""
     for user in $all_users; do
-        if ! echo "$admin_users" | grep -qw "$user"; then
+        if ! grep -qw "$user" <<<"$admin_users"; then
             standard_users="$standard_users $user"
         fi
     done

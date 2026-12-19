@@ -23,8 +23,8 @@ TS_DNS=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; prin
 ok_xvnc() { [[ -S $SOCK ]] && pgrep -f "^Xvnc :$D " >/dev/null; }
 ok_wm() { pgrep -f "^fluxbox -display :$D" >/dev/null; }
 ok_chrome() { curl -sf "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null; }
-ok_web() { pgrep -f "websockify .*127\.0\.0\.1:$WEB_PORT" >/dev/null && ss -Hltn "sport = :$WEB_PORT" | grep -qF "127.0.0.1:$WEB_PORT"; }
-ok_https() { [[ -n $TS_DNS ]] && tailscale serve status --json 2>/dev/null | grep -qF "\"$TS_DNS:$HTTPS_PORT\""; }
+ok_web() { pgrep -f "websockify .*127\.0\.0\.1:$WEB_PORT" >/dev/null && grep -qF "127.0.0.1:$WEB_PORT" < <(ss -Hltn "sport = :$WEB_PORT"); }
+ok_https() { [[ -n $TS_DNS ]] && grep -qF "\"$TS_DNS:$HTTPS_PORT\"" < <(tailscale serve status --json 2>/dev/null); }
 
 parts=(xvnc wm chrome web)
 [[ -n $TS_DNS ]] && parts+=(https)
@@ -37,7 +37,7 @@ start() { # start NAME CMD... — detached inside the box, logging to $RUN/NAME.
 }
 
 ensure_box() {
-  if ! distrobox list --no-color | grep -qw "$BOX"; then
+  if ! grep -qw "$BOX" < <(distrobox list --no-color); then
     distrobox create --yes --name "$BOX" --image registry.fedoraproject.org/fedora:44
   fi
   if ! distrobox enter "$BOX" -- sh -c 'command -v Xvnc >/dev/null && command -v google-chrome >/dev/null && command -v websockify >/dev/null && [[ -d /usr/share/novnc/core ]]'; then

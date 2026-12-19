@@ -46,7 +46,7 @@ show_help() {
 # Function to get the preferred remote (upstream if it exists, otherwise origin)
 get_preferred_remote() {
     local repo_path=$1
-    if git -C "$repo_path" remote | grep -q '^upstream$'; then
+    if grep -q '^upstream$' < <(git -C "$repo_path" remote); then
         echo "upstream"
     else
         echo "origin"
