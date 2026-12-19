@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -397,7 +398,7 @@ def test_large_copy_has_no_default_token_limit(workspace):
         ["copy", source.ref, "--to", "claude", "--max-tokens", "100000"],
     )
     assert result.exit_code == 1
-    assert "raise --max-tokens" in result.output
+    assert "raise --max-tokens" in click.unstyle(result.output)
 
 
 def test_copy_report_budget_redaction_and_dry_run(workspace):

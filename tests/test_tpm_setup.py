@@ -38,8 +38,12 @@ def setup(tmp_path):
         "ssh-tpm-keygen": (
             'echo "keygen $*" >>"$CALLS"\n'
             'if [ "$1" = --print-pubkey ]; then echo public-key; else\n'
-            'printf sealed-key >"$2.tpm"\n'
-            'echo public-key >"$2.pub"\nfi'
+            'while [ "$#" -gt 0 ]; do\n'
+            'if [ "$1" = -f ]; then key=$2; break; fi\n'
+            "shift\n"
+            "done\n"
+            'printf sealed-key >"$key.tpm"\n'
+            'echo public-key >"$key.pub"\nfi'
         ),
     }.items():
         binary = bin_dir / name
@@ -147,7 +151,7 @@ def test_ssh_creates_key_starts_agent_and_reuses_key_on_retry(setup):
         assert result.returncode == 0, result.stderr
     assert (directory / ".ssh/id_ecdsa.tpm").read_text() == "sealed-key"
     assert (directory / ".ssh/id_ecdsa.tpm").stat().st_mode & 0o777 == 0o600
-    assert calls.read_text().count("keygen -f") == 1
+    assert calls.read_text().count("keygen -t ecdsa -b 384 -f") == 1
     assert "systemctl --user enable --now ssh-tpm-agent.socket" in calls.read_text()
     assert "systemctl --user restart ssh-tpm-agent.service" in calls.read_text()
     assert "Reusing" in result.stdout
@@ -176,7 +180,7 @@ def test_ssh_restores_missing_public_key_without_replacing_tpm_key(setup):
     assert result.returncode == 0, result.stderr
     assert (ssh / "id_ecdsa.tpm").read_text() == "existing-key"
     assert (ssh / "id_ecdsa.pub").read_text() == "public-key\n"
-    assert "keygen -f" not in calls.read_text()
+    assert "keygen -t ecdsa -b 384 -f" not in calls.read_text()
 
 
 @pytest.mark.parametrize("platform", ("linux", "darwin"))

@@ -3,6 +3,7 @@ import os
 import sqlite3
 from unittest.mock import Mock
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -523,7 +524,7 @@ def test_copy_rejects_agent_arguments_without_resume(monkeypatch):
         app.main, ["copy", "source", "--to", "codex", "--", "--yolo"]
     )
     assert result.exit_code == 2
-    assert "Agent arguments require --resume" in result.output
+    assert "Agent arguments require --resume" in click.unstyle(result.output)
     copy.assert_not_called()
 
 
