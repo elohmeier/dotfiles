@@ -26,16 +26,44 @@ env:
 jobs:
   config:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
       - run: npx --yes --allow-scripts=re2,protobufjs,core-js-pure,dtrace-provider --package "renovate@$RENOVATE_VERSION" renovate-config-validator --strict renovate.json
-      - run: npx --yes --package "dprint@$DPRINT_VERSION" dprint check renovate.json .github/workflows/ci.yml README.md skills
+      - run: npx --yes --package "dprint@$DPRINT_VERSION" dprint check
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked ruff format --check scripts tests
+      - run: uv run --locked ruff check scripts tests
+      - run: uv run --locked ty check scripts
+      - name: Check shell scripts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck shfmt
+          sh_files() {
+            find "$@" -type f ! -name '*.tmpl' -print0 | while IFS= read -r -d '' f; do
+              head -n 1 "$f" | grep -qE '^#!.*(^|[ /])(sh|bash)([[:space:]]|$)' && printf '%s\0' "$f"
+            done
+          }
+          sh_files home/.chezmoiscripts scripts home/dot_local/bin | xargs -0r shellcheck
+          sh_files home/.chezmoiscripts | xargs -0r shfmt -d
 
   dotfiles:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -47,8 +75,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y fish zsh jq
-          curl -fsSL "https://github.com/twpayne/chezmoi/releases/download/$CHEZMOI_VERSION/chezmoi-linux-amd64-musl" -o "$RUNNER_TEMP/chezmoi"
-          chmod +x "$RUNNER_TEMP/chezmoi"
+          base="https://github.com/twpayne/chezmoi/releases/download/$CHEZMOI_VERSION"
+          curl -fsSL "$base/chezmoi-linux-amd64-musl" -o "$RUNNER_TEMP/chezmoi-linux-amd64-musl"
+          curl -fsSL "$base/chezmoi_${CHEZMOI_VERSION#v}_checksums.txt" -o "$RUNNER_TEMP/checksums.txt"
+          (cd "$RUNNER_TEMP" && grep '  chezmoi-linux-amd64-musl$' checksums.txt | sha256sum -c -)
+          install -m 755 "$RUNNER_TEMP/chezmoi-linux-amd64-musl" "$RUNNER_TEMP/chezmoi"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: uv run --locked pytest -q tests/test_chezmoi.py
 
@@ -59,6 +90,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         python: ["3.12", "3.14"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -67,9 +99,6 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run --locked ruff format --check scripts tests
-      - run: uv run --locked ruff check scripts tests
-      - run: uv run --locked ty check scripts
       - run: uv run --locked pytest -q
       - name: Verify the locked CLI installation
         env:
@@ -79,8 +108,26 @@ jobs:
           uv export --locked --no-dev --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt" > /dev/null
           uv tool install --python "$(cat .python-version)" --constraints "$RUNNER_TEMP/requirements.txt" .
 
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            tools/agent-session-ui/package-lock.json
+            tools/taskwarrior-ui/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run check && npm run build
+        working-directory: tools/agent-session-ui
+      - run: npm ci --no-audit --no-fund && npm run check && npm test && npm run build
+        working-directory: tools/taskwarrior-ui
+
   grafana:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -134,8 +181,9 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [config, dotfiles, python, grafana, containers]
+    needs: [config, lint, dotfiles, python, ui, grafana, containers]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - run: test "$RESULTS" = success
         env:

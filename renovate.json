@@ -106,8 +106,8 @@
         "tests/test_codex_config.py"
       ],
       "matchStrings": [
-        "neka-nat/freecad-mcp/archive/refs/tags/v(?<currentValue>[0-9.]+)",
-        "freecad-mcp@(?<currentValue>[0-9.]+)"
+        "neka-nat/freecad-mcp/archive/refs/tags/v(?<currentValue>[0-9]+(?:\\.[0-9]+)*)\\.tar\\.gz",
+        "freecad-mcp@(?<currentValue>[0-9]+(?:\\.[0-9]+)*)"
       ],
       "depNameTemplate": "neka-nat/freecad-mcp",
       "datasourceTemplate": "github-tags",
@@ -122,7 +122,7 @@
   ],
   "customDatasources": {
     "python-build-standalone": {
-      "defaultRegistryUrlTemplate": "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=20",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=5",
       "transformTemplates": [
         "{\"releases\": [$[draft = false and prerelease = false].($release := $; assets[$match(name, /^cpython-\\d+\\.\\d+\\.\\d+\\+\\d+-x86_64-unknown-linux-gnu-install_only_stripped\\.tar\\.gz$/)].($version := $substringBefore($substringAfter(name, 'cpython-'), '-x86_64-'); $exists($release.assets[name = 'cpython-' & $version & '-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz']) ? {\"version\": $version, \"releaseTimestamp\": $release.published_at}))], \"sourceUrl\": \"https://github.com/astral-sh/python-build-standalone\"}"
       ]
