@@ -53,6 +53,7 @@ directories as described in the [sandbox documentation](../home/dot_config/pi-le
 | `mail-compose`              | Draft emails and msgvault replies in Apple Mail.app  |
 | `msgvault`                  | Search emails in the msgvault archive                |
 | `n64`                       | Build, debug, and validate N64 homebrew              |
+| `obsigio-browser`           | Space-governed remote Chrome & OpenBao via Obsigio   |
 | `opendataloader-pdf`        | Extract text and tables from PDFs                    |
 | `pi`                        | Pi coding-agent configuration and development        |
 | `secret-entry`              | Request secrets into SOPS, pass, or host credentials |
