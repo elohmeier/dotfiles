@@ -7,7 +7,7 @@
 # BASE_IMAGE (PI_BASE_IMAGE): replace the whole reference, for mirrors that
 # lay the image out under a different path.
 ARG BASE_REGISTRY=cgr.dev
-ARG BASE_IMAGE=${BASE_REGISTRY}/chainguard/node:latest-dev@sha256:aba59c6734160d53647232110f4805549f3163434e21fa5b6ecda9a022f4f987
+ARG BASE_IMAGE=${BASE_REGISTRY}/chainguard/node:latest-dev@sha256:44307faa00bb0890a17b55d353330959168808adeec22794117ad61c4e931614
 FROM ${BASE_IMAGE}
 
 USER root
