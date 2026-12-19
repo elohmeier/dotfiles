@@ -6,6 +6,7 @@ fail_fast = false
 local linters = new Mapping<String, Step | Group> {
   ["trailing-whitespace"] = Builtins.trailing_whitespace
   ["hk-validate"] = Builtins.hk_validate
+  ["gitleaks"] = Builtins.gitleaks
   ["ruff"] = (Builtins.ruff) {
     prefix = List("uv", "run", "--locked")
     exclude = "**/*.tmpl"

@@ -14,73 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # renovate: datasource=github-releases depName=astral-sh/uv
-  UV_VERSION: 0.14.0
   # renovate: datasource=npm depName=renovate
   RENOVATE_VERSION: 44.264.1
-  # renovate: datasource=npm depName=dprint
-  DPRINT_VERSION: 0.64.3
-  # renovate: datasource=github-releases depName=twpayne/chezmoi
-  CHEZMOI_VERSION: v2.74.2
 
 jobs:
-  config:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26"
-      - run: npx --yes --allow-scripts=re2,protobufjs,core-js-pure,dtrace-provider --package "renovate@$RENOVATE_VERSION" renovate-config-validator --strict renovate.json
-      - run: npx --yes --package "dprint@$DPRINT_VERSION" dprint check
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          python-version: "3.14"
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
+          install_args: hk dprint stylua shfmt shellcheck gitleaks uv node
       - run: uv sync --locked
-      - run: uv run --locked ruff format --check scripts tests
-      - run: uv run --locked ruff check scripts tests
-      - run: uv run --locked ty check scripts
-      - name: Check shell scripts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck shfmt
-          sh_files() {
-            find "$@" -type f ! -name '*.tmpl' -print0 | while IFS= read -r -d '' f; do
-              head -n 1 "$f" | grep -qE '^#!.*(^|[ /])(sh|bash)([[:space:]]|$)' && printf '%s\0' "$f"
-            done
-          }
-          sh_files home/.chezmoiscripts scripts home/dot_local/bin | xargs -0r shellcheck
-          sh_files home/.chezmoiscripts | xargs -0r shfmt -d
+      - run: mise run check
+      - run: npx --yes --allow-scripts=re2,protobufjs,core-js-pure,dtrace-provider --package "renovate@$RENOVATE_VERSION" renovate-config-validator --strict renovate.json
 
   dotfiles:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          python-version: "3.14"
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-      - name: Install dotfiles validation tools
+          install_args: chezmoi uv jq
+      - name: Install shells
         run: |
           sudo apt-get update
-          sudo apt-get install -y fish zsh jq
-          base="https://github.com/twpayne/chezmoi/releases/download/$CHEZMOI_VERSION"
-          curl -fsSL "$base/chezmoi-linux-amd64-musl" -o "$RUNNER_TEMP/chezmoi-linux-amd64-musl"
-          curl -fsSL "$base/chezmoi_${CHEZMOI_VERSION#v}_checksums.txt" -o "$RUNNER_TEMP/checksums.txt"
-          (cd "$RUNNER_TEMP" && grep '  chezmoi-linux-amd64-musl$' checksums.txt | sha256sum -c -)
-          install -m 755 "$RUNNER_TEMP/chezmoi-linux-amd64-musl" "$RUNNER_TEMP/chezmoi"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          sudo apt-get install -y fish zsh
       - run: uv run --locked pytest -q tests/test_chezmoi.py
 
   python:
@@ -93,14 +54,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          python-version: ${{ matrix.python }}
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-      - run: uv sync --locked
-      - run: uv run --locked pytest -q
+          install_args: uv
+      - run: uv sync --locked --python ${{ matrix.python }}
+      - run: uv run --locked --python ${{ matrix.python }} pytest -q
       - name: Verify the locked CLI installation
+        if: matrix.python == '3.14'
         env:
           UV_TOOL_DIR: ${{ runner.temp }}/uv-tools
           UV_TOOL_BIN_DIR: ${{ runner.temp }}/bin
@@ -113,17 +73,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: |
-            tools/agent-session-ui/package-lock.json
-            tools/taskwarrior-ui/package-lock.json
-      - run: npm ci --no-audit --no-fund && npm run check && npm run build
-        working-directory: tools/agent-session-ui
-      - run: npm ci --no-audit --no-fund && npm run check && npm test && npm run build
-        working-directory: tools/taskwarrior-ui
+          install_args: node
+      - run: mise run ui
 
   grafana:
     runs-on: ubuntu-latest
@@ -134,29 +87,19 @@ jobs:
         with:
           go-version-file: tools/grafana-dashboard/go.mod
           cache-dependency-path: tools/grafana-dashboard/go.sum
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: tools/grafana-inspect/package-lock.json
-      - run: node tools/update-grafana.mjs --offline --check
-      - run: go test ./...
-        working-directory: tools/grafana-dashboard
-      - run: npm ci --no-audit --no-fund
-        working-directory: tools/grafana-inspect
-      - run: npm test && npm run build
-        working-directory: tools/grafana-inspect
+          install_args: node
+      - run: mise run grafana
 
   containers:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          python-version: "3.14"
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
+          install_args: uv
       - run: bash home/dot_config/pi-less-yolo/build.sh
       - name: Build the Freifunk image from its chezmoi filenames
         run: |
@@ -181,7 +124,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [config, lint, dotfiles, python, ui, grafana, containers]
+    needs: [lint, dotfiles, python, ui, grafana, containers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

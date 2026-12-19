@@ -25,10 +25,10 @@
       "enabled": false
     },
     {
-      "description": "New Python minors often lack wheels for native deps; review .python-version bumps manually",
+      "description": "Bump .python-version together with the CI Python matrix manually",
       "matchManagers": ["pyenv"],
       "matchUpdateTypes": ["major", "minor"],
-      "automerge": false
+      "enabled": false
     },
     {
       "description": "Grafana and its frontend peers are synchronized by tools/update-grafana.mjs",

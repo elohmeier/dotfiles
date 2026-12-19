@@ -1,0 +1,14 @@
+title = "dotfiles gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known public key IDs and artifact checksum lockfiles"
+paths = [
+  '''^home/dot_config/nvim/runtime-lock\.json$''',
+  '''^secrets\.yaml$''',
+]
+regexes = [
+  '''0x807BC3355DA0F069''',
+]
