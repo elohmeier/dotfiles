@@ -70,17 +70,18 @@ command = "sh -c '! grep -qiE \"^[[:space:]]*co-authored-by:.*(claude|anthropic)
 {{- with lookPath "hk" }}
 {{- $cmd := . }}
 {{- with lookPath "mise" }}
-{{- if contains "/mise/shims/" $cmd }}
+{{- if or (contains "/mise/shims/" $cmd) (contains "/mise/installs/" $cmd) }}
 {{- $cmd = printf "PATH=\"$PATH\":%s %s x hk -- hk" (dir .) . }}
 {{- else }}
 {{- $cmd = printf "PATH=\"$PATH\":%s %s x -- %s" (dir .) . $cmd }}
 {{- end }}
 {{- end }}
 {{- range list "commit-msg" "pre-commit" "pre-push" "prepare-commit-msg" }}
+{{- $scrub := ternary "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX " "" (eq . "pre-push") }}
 
 [hook "hk-{{ . }}"]
 event = {{ . }}
-command = {{ printf "test \"${HK:-1}\" = \"0\" || %s run %s --from-hook%s" $cmd . (ternary " --staged" "" (eq . "pre-commit")) | quote }}
+command = {{ printf "test \"${HK:-1}\" = \"0\" || %s%s run %s --from-hook%s" $scrub $cmd . (ternary " --staged" "" (eq . "pre-commit")) | quote }}
 {{- end }}
 {{- end }}
 
