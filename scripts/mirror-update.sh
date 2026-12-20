@@ -27,7 +27,7 @@ FISH_V=4.9.3
 # renovate: datasource=github-releases depName=junegunn/fzf
 FZF_V=v0.74.5
 # renovate: datasource=github-releases depName=derailed/k9s
-K9S_V=v0.51.0
+K9S_V=v0.60.0
 # renovate: datasource=github-releases depName=mjakob-gh/build-static-tmux versioning=loose
 TMUX_V=v3.7b
 # renovate: datasource=github-releases depName=sxyazi/yazi
