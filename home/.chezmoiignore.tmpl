@@ -3,7 +3,6 @@
 Library/Application Support/FreeCAD/**/__pycache__
 
 {{ if ne .chezmoi.os "darwin" }}
-Applications/Firefox.app
 Library/**
 .chezmoiscripts/darwin/**
 .local/bin/clipboard-image
@@ -24,6 +23,10 @@ Library/**
 .config/mise/tasks/ff/**
 .config/fish/completions/mount-media.fish
 .config/fish/completions/umount-media.fish
+{{ end -}}
+
+{{ if not (and (lookPath "apk") (lookPath "lbu")) }}
+.local/bin/diskless-swap
 {{ end -}}
 
 {{ if not (and (lookPath "systemctl") (lookPath "flock")) }}
@@ -49,6 +52,10 @@ Library/LaunchAgents/de.enno.package-cache-cleanup.plist
 .ssh/authorized_keys
 {{ end -}}
 
+{{ if not (index . "githubEmail") }}
+.config/git/github.gitconfig
+{{ end -}}
+
 {{ if not .enableEmail }}
 .config/aerc/**
 .config/git/sendemail.gitconfig
@@ -71,8 +78,72 @@ Library/LaunchAgents/de.enno.package-cache-cleanup.plist
 .gemini/**
 {{- end }}
 
+{{ if not (lookPath "pi") }}
+.pi/**
+{{- end }}
+
 {{ if not (lookPath "msgvault") }}
 .msgvault/**
+{{- end }}
+
+{{ if not (lookPath "aider") }}
+.aider.conf.yml
+.aider.model.settings.yml
+{{- end }}
+
+{{ if not (lookPath "cha") }}
+.chawan/**
+{{- end }}
+
+{{ if not (lookPath "limactl") }}
+.lima/**
+{{- end }}
+
+{{ if not (lookPath "brew") }}
+.homebrew/**
+{{- end }}
+
+{{ if not (lookPath "sqitch") }}
+.sqitch/**
+{{- end }}
+
+{{ if not (lookPath "caddy") }}
+.config/agent-publish/**
+.config/systemd/user/agent-publish.service
+{{- end }}
+
+{{ if not (lookPath "podman") }}
+.config/apt-cacher-ng/**
+.config/systemd/user/apt-cacher-ng.service
+{{- end }}
+
+{{ if not (stat (joinPath .chezmoi.homeDir "repos/github.com/ggml-org/llama.cpp/build/bin/llama-server")) }}
+.config/systemd/user/llama-server.service
+{{- end }}
+
+{{ if not (or (stat "/Applications/FreeCAD.app") (stat (joinPath .chezmoi.homeDir "Applications/FreeCAD.app"))) }}
+Library/Application Support/FreeCAD/**
+{{- end }}
+
+{{ if not (and (lookPath "mise") (or (lookPath "docker") (lookPath "podman"))) }}
+.config/pi-less-yolo/**
+.config/mise/conf.d/pi-less-yolo.toml
+{{- end }}
+
+{{ if not (and (lookPath "node") (lookPath "npm")) }}
+.local/bin/grafana-inspect
+{{- end }}
+
+{{ if not (lookPath "helm") }}
+.local/bin/diff-helm-template
+{{- end }}
+
+{{ if not (and (lookPath "helm") (lookPath "kyverno")) }}
+.local/bin/validate-policies
+{{- end }}
+
+{{ if not (lookPath "ghq") }}
+.local/bin/ghq-migrate
 {{- end -}}
 
 {{ if not (includeTemplate "taskwarrior-backup" .) }}
