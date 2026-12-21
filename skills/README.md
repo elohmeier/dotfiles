@@ -51,7 +51,7 @@ directories as described in the [sandbox documentation](../home/dot_config/pi-le
 | `kanboard`                  | Inspect and change Kanboard boards and tasks         |
 | `layerchart`                | LayerChart visualizations for Svelte                 |
 | `mail-compose`              | Draft emails and msgvault replies in Apple Mail.app  |
-| `msgvault`                  | Search emails in the msgvault archive                |
+| `msgvault`                  | Search and archive msgvault emails (incl. PDF/A-3)   |
 | `n64`                       | Build, debug, and validate N64 homebrew              |
 | `obsigio-browser`           | Space-governed remote Chrome & OpenBao via Obsigio   |
 | `opendataloader-pdf`        | Extract text and tables from PDFs                    |
