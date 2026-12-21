@@ -85,6 +85,7 @@ Dashboard JSON guardrails:
 - Native dashboard tabs require the v2 resource model: use `spec.elements` plus a `TabsLayout`. Classic dashboard JSON with top-level `panels`/`schemaVersion` has no native tab representation and downgrades tabs to rows.
 - A table sparkline cell needs a frame-valued field. Keep a range query, run `timeSeriesTable`, and apply `custom.cellOptions.type: "sparkline"` only to `Trend #<refId>` or its renamed final field.
 - A stat sparkline needs the original range data. Use `graphMode: "area"` with `reduceOptions.values: false`; do not collapse the field with an upstream reduce transformation.
+- For full-width table panels without horizontal overflow, fix compact numeric/status columns with `custom.width` and leave only the primary text column(s) auto-sized via `custom.minWidth` (without `custom.width`). Setting `custom.width` on every column leaves dead space on wide screens; setting `custom.minWidth` on every column overflows Grafana `TableNG` whenever any `minWidth` exceeds `containerWidth / N`.
 
 Dashboard schema validation:
 

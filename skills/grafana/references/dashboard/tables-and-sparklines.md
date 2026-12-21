@@ -59,9 +59,18 @@ Useful behaviors and their limits:
 - `enablePagination` derives page size from panel height. It does not reduce datasource work or returned rows.
 - `frozenColumns.left` freezes the leftmost fields, so finalize transformation order before setting it.
 - `filterable` enables temporary client-side column filters. Query variables and datasource filters remain the right choice for persistent, shareable, or cost-reducing filters.
-- `width` fixes a column width; `minWidth` controls auto-sizing. Reduce `minWidth` for narrow screens, but do not compress identifiers until they become ambiguous.
+- `width` fixes a column width; `minWidth` sets the floor for auto-sized columns. See [Column width sizing](#column-width-sizing) before mixing `width` and `minWidth` across a full-width table.
 - Data links are the normal drilldown mechanism. Apply them to the identifier field, preserve time and variable state, and percent-encode path values.
 - Multiple input frames produce a selector, not a combined table. Use `merge`, `joinByField`, or another intentional reshape when one table is required.
+
+### Column width sizing
+
+Grafana's `TableNG` computes column widths in two passes: columns with a fixed `custom.width` keep their exact pixel width, and remaining auto columns divide the leftover space (`remainingWidth / autoCount`) with a per-column floor of `custom.minWidth`. Critically, when an auto column's `minWidth` exceeds its equal share, `TableNG` does **not** subtract that surplus from sibling auto columns:
+
+- **Fixed `custom.width` on every column** leaves empty dead space on the right on wide viewports.
+- **`custom.minWidth` on every column (no fixed `custom.width`)** overflows horizontally (`scrollWidth > clientWidth`) whenever one or more columns have `minWidth > containerWidth / columnCount` — for example, 8 auto columns in a `980 px` table each get `123 px`, so raising two columns to `minWidth: 220` and `130` yields `1088 px` instead of shrinking the other six.
+- **Full-width pattern (no overflow, no dead space):** Set compact `custom.width` values on fixed-format numeric, percentage, timestamp, and status columns, and leave **only** the primary text column(s) (e.g., repository, service, route, or message) auto-sized with `custom.minWidth` and **no** `custom.width`. Grafana assigns `containerWidth - sum(fixedWidths)` to the flexible column(s), hitting 100% width cleanly across both `1440 px` and `1920 px+` viewports.
+- Keep `sum(fixedWidths) + sum(flexMinWidths)` comfortably below the narrowest expected panel width, and verify rendered `scrollWidth === clientWidth` in a browser (`grafana-inspect data` validates data frames, not rendered table widths).
 
 Choose cell types by meaning:
 
@@ -320,12 +329,14 @@ Do not attach the same query runner to both the transformer and the stat: scene 
 
 ## Troubleshooting
 
-| Symptom                                                | Likely cause                                                                  | Check                                                                               |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Sparkline cell says `no data`                          | Scalar/string field received the sparkline cell type                          | Inspect the frame and target `Trend #A`, a frame field, with the override.          |
-| Every label column says `no data`                      | Sparkline was set in field defaults                                           | Restore defaults to `auto`; override only the trend field.                          |
-| One row per query instead of one row per series        | Query output or labels were reduced before `timeSeriesTable`                  | Inspect data before the transform and keep the range series separated.              |
-| Multiple dataset selector entries                      | More than one refId/frame remains                                             | Merge or join on stable label fields, or intentionally choose `frameIndex`.         |
-| Sparkline sorts strangely                              | The configured transform reducer does not match the displayed question        | Set `options.<refId>.stat` and verify the nested frame's scalar value.              |
-| Stat value works but no graph appears                  | Instant/reduced data, one point, `values: true`, or a panel that is too small | Inspect raw range data and panel dimensions.                                        |
-| Threshold-colored stat graph looks uniformly red/green | Stat uses the reduced value's display color for the compact graph             | Use a full time series or table sparkline if historical threshold crossings matter. |
+| Symptom                                                               | Likely cause                                                                                                             | Check                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Sparkline cell says `no data`                                         | Scalar/string field received the sparkline cell type                                                                     | Inspect the frame and target `Trend #A`, a frame field, with the override.                                          |
+| Every label column says `no data`                                     | Sparkline was set in field defaults                                                                                      | Restore defaults to `auto`; override only the trend field.                                                          |
+| One row per query instead of one row per series                       | Query output or labels were reduced before `timeSeriesTable`                                                             | Inspect data before the transform and keep the range series separated.                                              |
+| Multiple dataset selector entries                                     | More than one refId/frame remains                                                                                        | Merge or join on stable label fields, or intentionally choose `frameIndex`.                                         |
+| Sparkline sorts strangely                                             | The configured transform reducer does not match the displayed question                                                   | Set `options.<refId>.stat` and verify the nested frame's scalar value.                                              |
+| Stat value works but no graph appears                                 | Instant/reduced data, one point, `values: true`, or a panel that is too small                                            | Inspect raw range data and panel dimensions.                                                                        |
+| Threshold-colored stat graph looks uniformly red/green                | Stat uses the reduced value's display color for the compact graph                                                        | Use a full time series or table sparkline if historical threshold crossings matter.                                 |
+| Table leaves empty whitespace on the right on wide panels             | Every column sets a fixed `custom.width`                                                                                 | Remove `custom.width` from the primary text column(s) and set `custom.minWidth` so they absorb the remaining width. |
+| Table overflows horizontally (`>100%`) even though columns should fit | All columns use `custom.minWidth` with no fixed `custom.width`, and at least one `minWidth` exceeds `containerWidth / N` | Fix compact numeric/status columns with `custom.width` and keep only flexible text column(s) on `custom.minWidth`.  |
