@@ -1,0 +1,2 @@
+[server]
+daemon_idle_timeout = "8h"

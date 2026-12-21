@@ -69,6 +69,10 @@ Library/LaunchAgents/de.enno.package-cache-cleanup.plist
 
 {{ if not (lookPath "agy") }}
 .gemini/**
+{{- end }}
+
+{{ if not (lookPath "msgvault") }}
+.msgvault/**
 {{- end -}}
 
 {{ if not (includeTemplate "taskwarrior-backup" .) }}
