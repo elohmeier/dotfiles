@@ -139,9 +139,9 @@ def _sync_repo(
     help="Filter by owner or organization (can be repeated)",
 )
 @click.option(
-    "--exclude-archived",
+    "--include-archived",
     is_flag=True,
-    help="Skip archived repositories",
+    help="Include archived repositories",
 )
 @click.option(
     "--https",
@@ -163,7 +163,7 @@ def _sync_repo(
 def main(
     login: str | None,
     owner: tuple[str, ...],
-    exclude_archived: bool,
+    include_archived: bool,
     use_https: bool,
     dry_run: bool,
     parallel: int,
@@ -180,7 +180,7 @@ def main(
             if r.get("owner", {}).get("login", r["full_name"].split("/", 1)[0]).lower()
             in owners
         ]
-    if exclude_archived:
+    if not include_archived:
         repos = [r for r in repos if not r.get("archived")]
 
     if not repos:

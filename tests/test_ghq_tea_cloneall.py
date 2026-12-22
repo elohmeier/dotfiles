@@ -49,17 +49,21 @@ def test_cloneall_clones_and_then_fetches_existing_checkout(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
 
     runner = CliRunner()
-    result = runner.invoke(ghq_tea_cloneall.main, ["--exclude-archived"])
+    result = runner.invoke(ghq_tea_cloneall.main, [])
     assert result.exit_code == 0, result.output
     assert "Failed" not in result.output
     checkout = tmp_path / "repos/forgejo.example/org/project"
     assert (checkout / ".git").is_dir()
     assert not (tmp_path / "repos/forgejo.example/org/old").exists()
 
-    result = runner.invoke(ghq_tea_cloneall.main, ["--exclude-archived", "--dry-run"])
+    result = runner.invoke(ghq_tea_cloneall.main, ["--dry-run"])
     assert result.exit_code == 0, result.output
     assert "fetch" in result.output
     assert "ghq get" not in result.output
+
+    result = runner.invoke(ghq_tea_cloneall.main, ["--include-archived", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "org/old.git" in result.output
 
 
 def test_missing_ghq_fails_before_fetching(monkeypatch):
