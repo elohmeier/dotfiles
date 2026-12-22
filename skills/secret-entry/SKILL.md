@@ -24,7 +24,7 @@ in their own terminal.
   age recipients; otherwise pass encrypts to the GPG recipients. Both commit if
   the store is a git repository.
 - **Host credential** (`--host`): use for personal CLI tokens such as
-  `KANBOARD_TOKEN`. On macOS, stores in the user's Keychain under service
+  `SERVICE_API_TOKEN`. On macOS, stores in the user's Keychain under service
   `secret-entry`, with KEY as the account, using the native API. Keychain may
   ask the user to unlock or allow access. On Linux, seals with
   `systemd-creds --user` to this host's TPM2, host key and current user in

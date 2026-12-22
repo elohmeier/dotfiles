@@ -48,7 +48,6 @@ directories as described in the [sandbox documentation](../home/dot_config/pi-le
 | `fabric`                    | Fabric.js geometry, rendering, and serialization     |
 | `grafana`                   | Grafana dashboards and scenes app plugins            |
 | `human-centered-design`     | Human-centered design and usability reviews          |
-| `kanboard`                  | Inspect and change Kanboard boards and tasks         |
 | `layerchart`                | LayerChart visualizations for Svelte                 |
 | `mail-compose`              | Draft emails and msgvault replies in Apple Mail.app  |
 | `msgvault`                  | Search and archive msgvault emails (incl. PDF/A-3)   |
