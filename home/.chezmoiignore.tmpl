@@ -169,7 +169,7 @@ Library/LaunchAgents/de.enno.age-plugin-se-agent.plist
 .local/bin/ssh-tpm-unlock
 {{- end }}
 
-{{ if not (lookPath "distrobox") }}
+{{ if not (or (lookPath "distrobox") (lookPath "docker") (lookPath "podman")) }}
 .local/bin/vnc-browser
 .local/share/vnc-browser/**
 {{- end }}

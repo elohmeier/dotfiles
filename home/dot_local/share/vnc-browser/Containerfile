@@ -1,0 +1,15 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf install -y -q \
+    tigervnc-x11-server tigervnc-server-common novnc python3-websockify \
+    fluxbox wmctrl procps-ng socat google-noto-sans-fonts google-noto-color-emoji-fonts \
+    "https://dl.google.com/linux/direct/google-chrome-stable_current_$(uname -m).rpm" \
+  && dnf clean all \
+  && install -d /etc/opt/chrome/policies/managed \
+  && printf '%s\n' '{"PasswordManagerEnabled":false,"DefaultBrowserSettingEnabled":false,"PromotionsEnabled":false}' \
+    >/etc/opt/chrome/policies/managed/vnc-browser.json \
+  && useradd -m -u 1000 vnc \
+  && install -d -o vnc -g vnc /profile /tmp/vnc-browser
+
+USER vnc
+CMD ["sleep", "infinity"]

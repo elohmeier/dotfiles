@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# vnc-browser up|status|url|cdp|ab|down — Xvnc :99 + real Google Chrome in a distrobox, shared over HTTPS.
+# vnc-browser up|status|url|cdp|ab|https-login|logs|maximize|down|reset
+# Xvnc :99 + real Google Chrome in distrobox (Linux) or docker/podman (macOS/Linux), shared over HTTPS.
 # Drive it from the host: vnc-browser ab open <url>  (or: agent-browser --cdp 9224 --session vnc ...)
-# Env: DISPLAY_NUM=99 SCREEN=2560x1600 CHROME_SCALE=2 WEB_PORT=6085 HTTPS_PORT=6080 CDP_PORT=9224 PROFILE_DIR=... CHROME_LANG=de
+# Env: VNC_BROWSER_BACKEND=auto|distrobox|docker|podman DISPLAY_NUM=99 SCREEN=2560x1600 CHROME_SCALE=2
+#      WEB_PORT=6085 HTTPS_PORT=6080 CDP_PORT=9224 PROFILE_DIR=... CHROME_LANG=de
+#      TS_MODE=auto|host|sidecar|off TS_HOSTNAME=vnc-browser TS_AUTHKEY=...
 set -euo pipefail
 
 BOX=vnc-browser
+IMAGE=vnc-browser:local
+TS_BOX=vnc-browser-ts
+TS_IMAGE=ghcr.io/tailscale/tailscale:stable
+TS_VOL=vnc-browser-ts
+PROFILE_VOL=vnc-browser-profile
+TS_HOSTNAME="${TS_HOSTNAME:-vnc-browser}"
 D="${DISPLAY_NUM:-99}"
 SCREEN="${SCREEN:-2560x1600}"
 SCREEN="${SCREEN%x24}"
@@ -13,103 +22,287 @@ WEB_PORT="${WEB_PORT:-6085}"
 HTTPS_PORT="${HTTPS_PORT:-6080}"
 CDP_PORT="${CDP_PORT:-9224}"
 CHROME_LANG="${CHROME_LANG:-de}"
-PROFILE_DIR="${PROFILE_DIR:-$HOME/.local/share/vnc-browser/chrome}"
-UI_DIR="$HOME/.local/share/vnc-browser/web"
+SHARE_DIR="$HOME/.local/share/vnc-browser"
+UI_DIR="$SHARE_DIR/web"
 RUN=/tmp/vnc-browser
 SOCK="$RUN/vnc.sock"
 
-TS_DNS=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("Self",{}).get("DNSName","").rstrip("."))' 2>/dev/null || true)
+detect_backend() {
+  if [[ -n ${VNC_BROWSER_BACKEND:-} && ${VNC_BROWSER_BACKEND} != auto ]]; then
+    echo "$VNC_BROWSER_BACKEND"
+  elif command -v distrobox >/dev/null 2>&1; then
+    echo distrobox
+  elif command -v docker >/dev/null 2>&1; then
+    echo docker
+  elif command -v podman >/dev/null 2>&1; then
+    echo podman
+  else
+    echo "vnc-browser: need distrobox, docker, or podman" >&2
+    exit 1
+  fi
+}
 
-ok_xvnc() { [[ -S $SOCK ]] && pgrep -f "^Xvnc :$D " >/dev/null; }
-ok_wm() { pgrep -f "^fluxbox -display :$D" >/dev/null; }
+BACKEND=$(detect_backend)
+
+if [[ $BACKEND == distrobox ]]; then
+  GUEST_UI="$UI_DIR"
+  GUEST_PROFILE="${PROFILE_DIR:-$SHARE_DIR/chrome}"
+  WEB_BIND="127.0.0.1:$WEB_PORT"
+  CHROME_CDP_PORT="$CDP_PORT"
+else
+  GUEST_UI=/ui
+  GUEST_PROFILE=/profile
+  WEB_BIND="0.0.0.0:$WEB_PORT"
+  CHROME_CDP_PORT=$((CDP_PORT + 10000))
+fi
+
+TS_BIN=$(command -v tailscale 2>/dev/null || true)
+if [[ -z $TS_BIN && -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]]; then
+  TS_BIN=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+fi
+
+json_dns() {
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("Self",{}).get("DNSName","").rstrip(".") if d.get("BackendState")=="Running" else "")' 2>/dev/null || true
+}
+
+HOST_TS_DNS=""
+if [[ -n $TS_BIN ]]; then
+  HOST_TS_DNS=$("$TS_BIN" status --json 2>/dev/null | json_dns || true)
+fi
+
+box_running() {
+  if [[ $BACKEND == distrobox ]]; then
+    grep -qw "$BOX" < <(distrobox list --no-color)
+  else
+    grep -qx true < <("$BACKEND" inspect -f '{{.State.Running}}' "$BOX" 2>/dev/null || true)
+  fi
+}
+
+box_exec() {
+  if [[ $BACKEND == distrobox ]]; then
+    distrobox enter "$BOX" -- "$@"
+  else
+    "$BACKEND" exec "$BOX" "$@"
+  fi
+}
+
+ts_sidecar_running() {
+  [[ $BACKEND != distrobox ]] && grep -qx true < <("$BACKEND" inspect -f '{{.State.Running}}' "$TS_BOX" 2>/dev/null || true)
+}
+
+ts_sidecar_configured() {
+  [[ $BACKEND != distrobox ]] && { [[ -n ${TS_AUTHKEY:-} ]] || "$BACKEND" volume inspect "$TS_VOL" >/dev/null 2>&1; }
+}
+
+sidecar_ts_dns() {
+  if ts_sidecar_running; then
+    "$BACKEND" exec "$TS_BOX" tailscale status --json 2>/dev/null | json_dns || true
+  fi
+}
+
+resolve_ts_mode() {
+  case "${TS_MODE:-auto}" in
+  off) echo none ;;
+  host) [[ -n $HOST_TS_DNS ]] && echo host || echo none ;;
+  sidecar) [[ $BACKEND != distrobox ]] && echo sidecar || echo none ;;
+  *)
+    if [[ -n $HOST_TS_DNS ]]; then
+      echo host
+    elif ts_sidecar_configured; then
+      echo sidecar
+    else
+      echo none
+    fi
+    ;;
+  esac
+}
+
+TS_ACTIVE=$(resolve_ts_mode)
+
+ok_xvnc() { box_running && box_exec bash -c '[[ -S $1 ]] && pgrep -f "^Xvnc :$2 " >/dev/null' _ "$SOCK" "$D"; }
+ok_wm() { box_running && box_exec pgrep -f "^fluxbox -display :$D" >/dev/null; }
 ok_chrome() { curl -sf "http://127.0.0.1:$CDP_PORT/json/version" >/dev/null; }
-ok_web() { pgrep -f "websockify .*127\.0\.0\.1:$WEB_PORT" >/dev/null && grep -qF "127.0.0.1:$WEB_PORT" < <(ss -Hltn "sport = :$WEB_PORT"); }
-ok_https() { [[ -n $TS_DNS ]] && grep -qF "\"$TS_DNS:$HTTPS_PORT\"" < <(tailscale serve status --json 2>/dev/null); }
+ok_web() { box_running && box_exec pgrep -f "websockify .*:$WEB_PORT" >/dev/null && curl -sf "http://127.0.0.1:$WEB_PORT/" >/dev/null; }
+ok_https() {
+  if [[ $TS_ACTIVE == host ]]; then
+    grep -qF "\"$HOST_TS_DNS:$HTTPS_PORT\"" < <("$TS_BIN" serve status --json 2>/dev/null)
+  elif [[ $TS_ACTIVE == sidecar ]]; then
+    local dns
+    dns=$(sidecar_ts_dns)
+    [[ -n $dns ]] && grep -qF "\"$dns:443\"" < <("$BACKEND" exec "$TS_BOX" tailscale serve status --json 2>/dev/null)
+  else
+    return 1
+  fi
+}
 
 parts=(xvnc wm chrome web)
-[[ -n $TS_DNS ]] && parts+=(https)
+if [[ $TS_ACTIVE != none ]]; then
+  parts+=(https)
+fi
 
 start() { # start NAME CMD... — detached inside the box, logging to $RUN/NAME.log
   local n=$1
   shift
   # shellcheck disable=SC2016 # expanded by the inner bash
-  distrobox enter "$BOX" -- bash -c 'n=$1; shift; setsid -f "$@" >"$n.log" 2>&1 </dev/null' _ "$RUN/$n" "$@"
+  box_exec bash -c 'n=$1; shift; setsid -f "$@" >"$n.log" 2>&1 </dev/null' _ "$RUN/$n" "$@"
 }
 
 ensure_box() {
-  if ! grep -qw "$BOX" < <(distrobox list --no-color); then
-    distrobox create --yes --name "$BOX" --image registry.fedoraproject.org/fedora:44
-  fi
-  if ! distrobox enter "$BOX" -- sh -c 'command -v Xvnc >/dev/null && command -v google-chrome >/dev/null && command -v websockify >/dev/null && [[ -d /usr/share/novnc/core ]]'; then
-    distrobox enter "$BOX" -- sudo dnf install -y -q \
-      tigervnc-x11-server tigervnc-server-common novnc python3-websockify \
-      fluxbox wmctrl procps-ng google-noto-sans-fonts google-noto-color-emoji-fonts \
-      https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
-  fi
-  distrobox enter "$BOX" -- sudo bash -c 'install -d /etc/opt/chrome/policies/managed && cat >/etc/opt/chrome/policies/managed/vnc-browser.json <<EOF
+  if [[ $BACKEND == distrobox ]]; then
+    mkdir -p "$RUN" "$GUEST_PROFILE"
+    if ! box_running; then
+      distrobox create --yes --name "$BOX" --image registry.fedoraproject.org/fedora:44
+    fi
+    if ! box_exec sh -c 'command -v Xvnc >/dev/null && command -v google-chrome >/dev/null && command -v websockify >/dev/null && [[ -d /usr/share/novnc/core ]]'; then
+      # shellcheck disable=SC2016 # uname -m runs inside the guest
+      box_exec sh -c 'sudo dnf install -y -q \
+        tigervnc-x11-server tigervnc-server-common novnc python3-websockify \
+        fluxbox wmctrl procps-ng google-noto-sans-fonts google-noto-color-emoji-fonts \
+        "https://dl.google.com/linux/direct/google-chrome-stable_current_$(uname -m).rpm"'
+    fi
+    box_exec sudo bash -c 'install -d /etc/opt/chrome/policies/managed && cat >/etc/opt/chrome/policies/managed/vnc-browser.json <<EOF
 {"PasswordManagerEnabled":false,"DefaultBrowserSettingEnabled":false,"PromotionsEnabled":false}
 EOF'
+  else
+    if ! "$BACKEND" image inspect "$IMAGE" >/dev/null 2>&1; then
+      "$BACKEND" build -t "$IMAGE" -f "$SHARE_DIR/Containerfile" "$SHARE_DIR"
+    fi
+    if ! box_running; then
+      "$BACKEND" rm -f "$BOX" >/dev/null 2>&1 || true
+      local profile_mount="$PROFILE_VOL:/profile"
+      if [[ -n ${PROFILE_DIR:-} ]]; then
+        mkdir -p "$PROFILE_DIR"
+        profile_mount="$PROFILE_DIR:/profile"
+      fi
+      "$BACKEND" run -d --name "$BOX" --init \
+        --shm-size=2g \
+        --security-opt seccomp=unconfined \
+        -p "127.0.0.1:$WEB_PORT:$WEB_PORT" \
+        -p "127.0.0.1:$CDP_PORT:$CDP_PORT" \
+        -v "$UI_DIR:/ui:ro" \
+        -v "$profile_mount" \
+        "$IMAGE" >/dev/null
+    fi
+  fi
 }
 
-prepare_web() {
-  mkdir -p "$RUN/web"
-  ln -sfn "$UI_DIR/index.html" "$RUN/web/index.html"
-  ln -sfn "$UI_DIR/manifest.webmanifest" "$RUN/web/manifest.webmanifest"
-  ln -sfn "$UI_DIR/share" "$RUN/web/share"
-  ln -sfn /usr/share/novnc/core "$RUN/web/core"
-  ln -sfn /usr/share/novnc/vendor "$RUN/web/vendor"
-}
-
-prepare_wm() {
-  cat >"$RUN/fluxbox.init" <<'EOF'
+prepare_guest() {
+  # shellcheck disable=SC2016 # expanded inside the guest
+  box_exec bash -c '
+    run=$1 ui=$2 profile=$3
+    mkdir -p "$run/web" "$profile"
+    ln -sfn "$ui/index.html" "$run/web/index.html"
+    ln -sfn "$ui/manifest.webmanifest" "$run/web/manifest.webmanifest"
+    ln -sfn "$ui/share" "$run/web/share"
+    ln -sfn /usr/share/novnc/core "$run/web/core"
+    ln -sfn /usr/share/novnc/vendor "$run/web/vendor"
+    cat >"$run/fluxbox.init" <<EOF
 session.screen0.toolbar.visible: false
 session.screen0.defaultDeco: NONE
 session.screen0.workspaces: 1
 EOF
+  ' _ "$RUN" "$GUEST_UI" "$GUEST_PROFILE"
+}
+
+ensure_ts_sidecar() {
+  "$BACKEND" volume create "$TS_VOL" >/dev/null
+  if ! ts_sidecar_running; then
+    "$BACKEND" rm -f "$TS_BOX" >/dev/null 2>&1 || true
+    "$BACKEND" run -d --name "$TS_BOX" \
+      --network="container:$BOX" \
+      --entrypoint tailscaled \
+      -v "$TS_VOL:/var/lib/tailscale" \
+      "$TS_IMAGE" \
+      --tun=userspace-networking --statedir=/var/lib/tailscale >/dev/null
+  fi
+  for _ in {1..30}; do
+    "$BACKEND" exec "$TS_BOX" tailscale status --json >/dev/null 2>&1 && return 0
+    sleep 0.2
+  done
+}
+
+ensure_https() {
+  if [[ $TS_ACTIVE == host ]]; then
+    ok_https || "$TS_BIN" serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$WEB_PORT" >/dev/null
+  elif [[ $TS_ACTIVE == sidecar ]]; then
+    ensure_ts_sidecar
+    if [[ -z $(sidecar_ts_dns) && -n ${TS_AUTHKEY:-} ]]; then
+      "$BACKEND" exec "$TS_BOX" tailscale up --hostname="$TS_HOSTNAME" --auth-key="$TS_AUTHKEY" >/dev/null
+    fi
+    for _ in {1..30}; do
+      [[ -n $(sidecar_ts_dns) ]] && break
+      sleep 0.5
+    done
+    if [[ -n $(sidecar_ts_dns) ]] && ! ok_https; then
+      "$BACKEND" exec "$TS_BOX" tailscale serve --bg --https=443 "http://127.0.0.1:$WEB_PORT" >/dev/null
+    fi
+  fi
 }
 
 up() {
-  mkdir -p "$RUN" "$PROFILE_DIR"
   ensure_box
-  prepare_web
-  prepare_wm
+  prepare_guest
   # Start only what is missing: restarting Xvnc would kill Chrome.
   ok_xvnc || {
-    rm -f "$SOCK" "/tmp/.X$D-lock" "/tmp/.X11-unix/X$D"
+    box_exec rm -f "$SOCK" "/tmp/.X$D-lock" "/tmp/.X11-unix/X$D"
     start xvnc Xvnc ":$D" -geometry "$SCREEN" -depth 24 -nolisten tcp \
       -rfbport -1 -localhost -rfbunixpath "$SOCK" -SecurityTypes None -AlwaysShared -AcceptSetDesktopSize
   }
-  for _ in {1..20}; do [[ -S $SOCK && -e "/tmp/.X11-unix/X$D" ]] && break; sleep 0.2; done
+  # shellcheck disable=SC2016 # expanded inside the guest
+  box_exec bash -c 'for _ in {1..20}; do [[ -S $1 && -e "/tmp/.X11-unix/X$2" ]] && break; sleep 0.2; done' _ "$SOCK" "$D"
   ok_wm || start wm fluxbox -display ":$D" -rc "$RUN/fluxbox.init"
+  if [[ $BACKEND != distrobox ]] && ! box_exec pgrep -f "socat TCP-LISTEN:$CDP_PORT," >/dev/null; then
+    start cdp socat "TCP-LISTEN:$CDP_PORT,bind=0.0.0.0,reuseaddr,fork" "TCP:127.0.0.1:$CHROME_CDP_PORT"
+  fi
   ok_chrome || {
-    rm -f "$PROFILE_DIR"/Singleton*
+    box_exec bash -c 'rm -f "$1"/Singleton*' _ "$GUEST_PROFILE"
     start chrome env DISPLAY=":$D" google-chrome \
-      --user-data-dir="$PROFILE_DIR" \
-      --remote-debugging-port="$CDP_PORT" \
+      --user-data-dir="$GUEST_PROFILE" \
+      --remote-debugging-port="$CHROME_CDP_PORT" \
       --force-device-scale-factor="$CHROME_SCALE" \
       --lang="$CHROME_LANG" \
       --no-first-run --no-default-browser-check --start-maximized
   }
-  ok_web || start web websockify --web="$RUN/web" --unix-target="$SOCK" "127.0.0.1:$WEB_PORT"
-  if [[ -n $TS_DNS ]] && ! ok_https; then
-    tailscale serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$WEB_PORT" >/dev/null
-  fi
+  ok_web || start web websockify --web="$RUN/web" --unix-target="$SOCK" "$WEB_BIND"
+  ensure_https
   for _ in {1..30}; do
     status >/dev/null && break
     sleep 0.5
   done
   status || {
-    tail -n 10 "$RUN"/*.log >&2
+    logs >&2
     exit 1
   }
+  if [[ $TS_ACTIVE == none && $BACKEND != distrobox && ${TS_MODE:-auto} != off ]]; then
+    echo "hint: run 'vnc-browser https-login' once to enable Tailscale HTTPS" >&2
+  fi
+  url
+}
+
+https_login() {
+  if [[ $BACKEND == distrobox ]]; then
+    echo "https-login is for the docker/podman Tailscale sidecar; use host 'tailscale up' on Linux." >&2
+    exit 1
+  fi
+  box_running || TS_MODE=off "$0" up >/dev/null
+  ensure_ts_sidecar
+  if [[ -z $(sidecar_ts_dns) ]]; then
+    local tty_flag=()
+    [[ -t 0 && -t 1 ]] && tty_flag=(-it)
+    "$BACKEND" exec "${tty_flag[@]}" "$TS_BOX" tailscale up --hostname="$TS_HOSTNAME"
+  fi
+  "$BACKEND" exec "$TS_BOX" tailscale serve --bg --https=443 "http://127.0.0.1:$WEB_PORT" >/dev/null
+  TS_ACTIVE=sidecar
   url
 }
 
 status() {
   local p rc=0
   for p in "${parts[@]}"; do
-    if "ok_$p"; then echo "$p: up"; else
-      echo "$p: DOWN ($RUN/$p.log)"
+    if "ok_$p"; then
+      echo "$p: up"
+    else
+      echo "$p: DOWN (run 'vnc-browser logs $p')"
       rc=1
     fi
   done
@@ -117,8 +310,16 @@ status() {
 }
 
 url() {
-  if [[ -n $TS_DNS ]]; then
-    echo "https://$TS_DNS:$HTTPS_PORT/"
+  if [[ $TS_ACTIVE == host && -n $HOST_TS_DNS ]]; then
+    echo "https://$HOST_TS_DNS:$HTTPS_PORT/"
+  elif [[ $TS_ACTIVE == sidecar ]]; then
+    local dns
+    dns=$(sidecar_ts_dns)
+    if [[ -n $dns ]]; then
+      echo "https://$dns/"
+      return
+    fi
+    echo "http://127.0.0.1:$WEB_PORT/"
   else
     echo "http://127.0.0.1:$WEB_PORT/"
   fi
@@ -126,20 +327,55 @@ url() {
 
 cdp() { echo "http://127.0.0.1:$CDP_PORT"; }
 
+logs() {
+  local part="${1:-}"
+  box_running || { echo "vnc-browser is not running" >&2; return 1; }
+  if [[ -n $part ]]; then
+    if [[ $part == https && $TS_ACTIVE == sidecar ]]; then
+      "$BACKEND" logs --tail 50 "$TS_BOX" 2>&1 || true
+    else
+      box_exec tail -n 50 "$RUN/$part.log" 2>&1 || true
+    fi
+  else
+    box_exec bash -c 'tail -n 20 "$1"/*.log 2>&1 || true' _ "$RUN"
+  fi
+}
+
+maximize() {
+  box_exec env DISPLAY=":$D" wmctrl -r "Google Chrome" -b add,maximized_vert,maximized_horz
+}
+
 down() {
   agent-browser --session vnc close >/dev/null 2>&1 || true
-  [[ -n $TS_DNS ]] && tailscale serve --https="$HTTPS_PORT" off >/dev/null 2>&1 || true
-  pkill -f "websockify .*127\.0\.0\.1:$WEB_PORT" || true
-  pkill -f "websockify .*:$HTTPS_PORT" || true
-  pkill -f "google-chrome .*--remote-debugging-port=$CDP_PORT" || true
-  pkill -f "^fluxbox -display :$D" || true
-  pkill -f "^Xvnc :$D " || true
-  pkill -f "^x11vnc .*$SOCK" || true
-  pkill -f "^Xvfb :$D " || true
+  [[ $TS_ACTIVE == host && -n $TS_BIN ]] && "$TS_BIN" serve --https="$HTTPS_PORT" off >/dev/null 2>&1 || true
+  if [[ $BACKEND == distrobox ]]; then
+    box_running || return 0
+    box_exec bash -c '
+      pkill -f "websockify .*:$1" || true
+      pkill -f "websockify .*:$2" || true
+      pkill -f "google-chrome .*--remote-debugging-port=$3" || true
+      pkill -f "^fluxbox -display :$4" || true
+      pkill -f "^Xvnc :$4 " || true
+      pkill -f "^x11vnc .*$5" || true
+      pkill -f "^Xvfb :$4 " || true
+    ' _ "$WEB_PORT" "$HTTPS_PORT" "$CHROME_CDP_PORT" "$D" "$SOCK"
+  else
+    "$BACKEND" rm -f "$TS_BOX" "$BOX" >/dev/null 2>&1 || true
+  fi
+}
+
+reset() {
+  down
+  if [[ $BACKEND == distrobox ]]; then
+    distrobox rm --force "$BOX" >/dev/null 2>&1 || true
+  else
+    "$BACKEND" rmi -f "$IMAGE" >/dev/null 2>&1 || true
+  fi
 }
 
 case "${1:-}" in
-up | status | url | cdp | down) "$1" ;;
+up | status | url | cdp | logs | maximize | down | reset) "$1" "${@:2}" ;;
+https-login) https_login ;;
 ab) shift && exec agent-browser --cdp "$CDP_PORT" --session vnc "$@" ;;
-*) echo "usage: vnc-browser up|status|url|cdp|ab <args...>|down" >&2 && exit 2 ;;
+*) echo "usage: vnc-browser up|status|url|cdp|ab <args...>|https-login|logs [part]|maximize|down|reset" >&2 && exit 2 ;;
 esac

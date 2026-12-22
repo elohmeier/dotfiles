@@ -1,15 +1,16 @@
 ---
 name: vnc-browser
 description: Share a headed real Google Chrome session over HTTPS VNC (PiKVM-style UI) so a human can watch or take over mid-flow. Use when the user wants to remote-control a browser the agent is driving (2FA handoff, CAPTCHA, pair debugging, observing automation live), needs noVNC/VNC/web-based browser sharing, asks to "share my browser session", "let me take over", "watch the agent", sets up Tailscale-scoped browser handoff, or when headless Chrome / Chrome for Testing is stuck on a bot check ("Security Check", "Request on Hold", "Verifying your connection") or `--headed` fails with "Missing X server or $DISPLAY". Builds on the agent-browser skill — that one covers the actual browser commands.
-allowed-tools: Bash(vnc-browser:*), Bash(agent-browser:*), Bash(secret-entry status:*), Bash(tailscale:*), Bash(ss:*)
+allowed-tools: Bash(vnc-browser:*), Bash(agent-browser:*), Bash(secret-entry status:*), Bash(tailscale:*)
 ---
 
 # vnc-browser
 
 `vnc-browser` (on PATH via the dotfiles) runs TigerVNC `Xvnc :99` + `fluxbox` +
 real **Google Chrome stable** (`--remote-debugging-port=9224`) + `websockify` in
-a Fedora distrobox, serving a PiKVM-based VNC web UI over **Tailscale HTTPS**
-(`https://<tailscale-dns>:6080/`).
+a Fedora container (`distrobox` on Linux, `docker`/`podman` on macOS or Linux
+without distrobox; native `x86_64` and `aarch64`), serving a PiKVM-based VNC web
+UI over **Tailscale HTTPS**.
 
 Because Chrome is real `google-chrome-stable` launched without automation flags
 (`navigator.webdriver === false`, real `"Google Chrome"` brand), sites like
@@ -31,27 +32,37 @@ the shared browser, web UI, logins, and browsing preferences.
 ## Start
 
 ```bash
-vnc-browser up       # creates/provisions distrobox, starts Xvnc+Chrome+web+HTTPS, prints URL
-vnc-browser status   # per-component up/DOWN, exit 1 if anything is down
-vnc-browser url      # HTTPS URL only (https://<tailscale-dns>:6080/)
-vnc-browser cdp      # loopback CDP URL (http://127.0.0.1:9224)
-vnc-browser down     # stops Tailscale Serve :6080, websockify, Chrome, fluxbox, Xvnc
+vnc-browser up          # builds/provisions container, starts Xvnc+Chrome+web+HTTPS, prints URL
+vnc-browser status      # per-component up/DOWN, exit 1 if anything is down
+vnc-browser url         # HTTPS URL (or http://127.0.0.1:6085/ without Tailscale)
+vnc-browser cdp         # loopback CDP URL (http://127.0.0.1:9224)
+vnc-browser https-login # one-time Tailscale login for docker/podman HTTPS sidecar (macOS)
+vnc-browser down        # stops HTTPS, websockify, Chrome, fluxbox, Xvnc (and containers)
 ```
 
-Give the user the printed HTTPS URL (`https://<tailscale-dns>:6080/`). `up` is
-safe to rerun: it never restarts a healthy `Xvnc` or Chrome, so open tabs and
-logins survive (`~/.local/share/vnc-browser/chrome` by default; set
+Give the user the printed HTTPS URL (`https://<tailscale-dns>:6080/` via host
+Tailscale, or `https://vnc-browser.<tailnet>.ts.net/` via the container
+sidecar). `up` is safe to rerun: it never restarts a healthy `Xvnc` or Chrome,
+so open tabs and logins survive (`~/.local/share/vnc-browser/chrome` on
+distrobox, Docker volume `vnc-browser-profile` on docker/podman; set
 `PROFILE_DIR=/tmp/...` for an ephemeral profile).
 
 Security & transport:
 
-- `Xvnc` listens only on Unix socket `/tmp/vnc-browser/vnc.sock` (no TCP port,
-  no clash with GNOME Remote Desktop on 5900).
-- `websockify` binds `127.0.0.1:6085` only; `tailscale serve --bg --https=6080`
-  exposes it over HTTPS to the tailnet (enabling `navigator.clipboard` and
-  `wss://`). There is no VNC password: anyone on the tailnet who can reach port
-  6080 can drive the browser; restrict with Tailscale ACLs.
-- CDP listens only on `127.0.0.1:9224` (distinct from `agent-chrome` on `9222`).
+- `Xvnc` listens only on Unix socket `/tmp/vnc-browser/vnc.sock` inside the
+  container (no TCP port, no clash with GNOME Remote Desktop or macOS Screen
+  Sharing on 5900).
+- `websockify` and CDP are exposed strictly on host `127.0.0.1` (`6085` and
+  `9224`, distinct from `agent-chrome` on `9222`).
+- **HTTPS**: uses host `tailscale serve --bg --https=6080` when the host
+  Tailscale CLI is reachable (Linux or admin macOS). On non-admin macOS (where
+  `Tailscale.app`'s CLI requires admin privileges), run `vnc-browser https-login`
+  once (or pass `TS_AUTHKEY=...`) to authenticate a persistent userspace
+  Tailscale sidecar (`vnc-browser-ts`) serving HTTPS on port `443` — future
+  `vnc-browser up` calls reconnect automatically. Without Tailscale HTTPS,
+  `url` falls back to `http://127.0.0.1:6085/` (a browser Secure Context on the
+  local Mac). There is no VNC password: anyone on the tailnet who can reach the
+  HTTPS endpoint can drive the browser; restrict with Tailscale ACLs.
 
 ## Web UI features (PiKVM-based)
 
@@ -117,9 +128,9 @@ between manual steps.
 
 ## Troubleshooting
 
-- **Component DOWN**: read `/tmp/vnc-browser/<part>.log`, then `vnc-browser up`.
+- **Component DOWN**: run `vnc-browser logs [part]`, then `vnc-browser up`.
 - **Chrome window closed**: `vnc-browser up` restarts only Chrome on the
   existing `Xvnc` display.
-- **Window not maximized**:
-  `distrobox enter vnc-browser -- env DISPLAY=:99 wmctrl -r "Google Chrome" -b add,maximized_vert,maximized_horz`
-- **Reset everything**: `vnc-browser down && distrobox rm --force vnc-browser`.
+- **Window not maximized**: `vnc-browser maximize`.
+- **Reset everything** (preserves Chrome profile & Tailscale auth):
+  `vnc-browser reset`.
