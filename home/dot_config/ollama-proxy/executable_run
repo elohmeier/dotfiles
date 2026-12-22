@@ -1,4 +1,4 @@
 #!/bin/sh
-OLLAMA_API_KEY=$(sops -d --extract '["OLLAMA_API_KEY"]' "$HOME/repos/github.com/elohmeier/hf40/env.enc.yaml") || exit 1
+OLLAMA_API_KEY=$(sops -d --extract '["OLLAMA_API_KEY"]' "$HOME/repos/afar-unnamed-tripping-matchbook-speech-finer.hf40.de/enno/hf40/env.enc.yaml") || exit 1
 export OLLAMA_API_KEY
 exec caddy run --config "$HOME/.config/ollama-proxy/Caddyfile" --adapter caddyfile
