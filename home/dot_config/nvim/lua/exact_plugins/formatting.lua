@@ -4,6 +4,7 @@ conform.setup({
   formatters_by_ft = {
     astro = { "dprint" },
     bash = { "shfmt" },
+    confluence = { "confluence_doc" },
     cpp = { "clang-format" },
     css = { "dprint" },
     hcl = { "packer_fmt" },
@@ -32,6 +33,11 @@ conform.setup({
   },
   formatters = {
     dprint = require("config.dprint"),
+    confluence_doc = {
+      command = "confluence-doc",
+      args = { "fmt", "--stdin" },
+      stdin = true,
+    },
     djade = {
       command = "djade",
       args = { "$FILENAME" },

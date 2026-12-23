@@ -8,6 +8,7 @@ end
 vim.filetype.add({
   extension = { bean = "beancount", rhai = "rhai" },
   pattern = {
+    [".*%.confluence%.xhtml"] = "confluence",
     [".*/templates/.*%.ya?ml"] = helm,
     [".*/templates/.*%.tpl"] = helm,
   },

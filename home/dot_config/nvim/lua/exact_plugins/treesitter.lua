@@ -12,7 +12,7 @@ for lang, filetypes in pairs({
   terraform = { "terraform-vars" },
   typescript = { "ts" },
   typst = { "typ" },
-  xml = { "xsd", "xslt", "svg" },
+  xml = { "xsd", "xslt", "svg", "confluence" },
 }) do
   ts.language.register(lang, filetypes)
 end

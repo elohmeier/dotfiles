@@ -10,6 +10,8 @@ dependencies = [
   "rich-click",
   "click",
   "httpx",
+  "lxml",
+  "markdown",
   "questionary",
   "PyYAML",
   "requests",
@@ -33,6 +35,7 @@ ocauth = "scripts.ocauth:main"
 httpserve = "scripts.httpserve:main"
 chrome-profile-manager = "scripts.chrome_profile_manager:main"
 compress-dir = "scripts.compress_dir:main"
+confluence-doc = "scripts.confluence_doc:main"
 git-remote-ssh = "scripts.git_remote_ssh:main"
 git-staged-patch = "scripts.git_staged_patch:main"
 glab-ship = "scripts.glab_ship:main"
