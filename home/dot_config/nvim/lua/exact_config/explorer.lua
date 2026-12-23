@@ -12,6 +12,49 @@ local hidden_names = {
   vendor = true,
 }
 
+local function is_hidden(name)
+  return hidden_names[name] or vim.startswith(name, ".") or vim.endswith(name, ".dvc")
+end
+
+local function is_git_dir(path)
+  return vim.endswith(path, "/.git") or path:find("/.git/", 1, true) ~= nil
+end
+
+local function close_handle(handle)
+  if handle and not handle:is_closing() then
+    handle:stop()
+    handle:close()
+  end
+end
+
+local function start_watcher(path, callback)
+  local handle = uv.new_fs_event()
+  if not handle then
+    return
+  end
+  if not handle:start(path, {}, callback) then
+    close_handle(handle)
+    return
+  end
+  return handle
+end
+
+local function resolve_git_dir(root)
+  local dot_git = root and fs.joinpath(root, ".git")
+  local stat = dot_git and uv.fs_stat(dot_git)
+  if not stat then
+    return
+  end
+  if stat.type == "directory" then
+    return dot_git
+  end
+  local ok, lines = pcall(vim.fn.readfile, dot_git, "", 1)
+  local target = ok and lines[1] and lines[1]:match("^gitdir:%s*(.+)$")
+  if target then
+    return vim.startswith(target, "/") and target or fs.normalize(fs.joinpath(root, target))
+  end
+end
+
 local function editing_window(sidebar)
   local function is_editor(win)
     return win ~= sidebar.win and vim.fn.win_gettype(win) == "" and vim.bo[api.nvim_win_get_buf(win)].buftype == ""
@@ -71,12 +114,97 @@ local function highlight_git(sidebar)
   end
 end
 
+local flush_refresh
+local function schedule_refresh(sidebar, dir, git)
+  if dir then
+    sidebar.dirty_dirs[dir] = true
+  end
+  if git then
+    sidebar.dirty_git = true
+  end
+  if sidebar.timer:is_closing() then
+    return
+  end
+  sidebar.timer:start(
+    150,
+    0,
+    vim.schedule_wrap(function()
+      flush_refresh(sidebar)
+    end)
+  )
+end
+
+local function sync_git_watcher(sidebar, root)
+  local git_dir = resolve_git_dir(root)
+  if git_dir == sidebar.git_watch_dir then
+    return
+  end
+  close_handle(sidebar.git_watcher)
+  sidebar.git_watcher, sidebar.git_watch_dir = nil, git_dir
+  if not git_dir then
+    return
+  end
+  sidebar.git_watcher = start_watcher(git_dir, function(err, fname)
+    if err then
+      close_handle(sidebar.git_watcher)
+      sidebar.git_watcher, sidebar.git_watch_dir = nil, nil
+      return
+    end
+    if fname and vim.endswith(fname, ".lock") then
+      return
+    end
+    schedule_refresh(sidebar, nil, true)
+  end)
+end
+
+local function sync_watchers(sidebar, visible)
+  for dir in pairs(sidebar.listings) do
+    if not visible[dir] then
+      sidebar.listings[dir] = nil
+    end
+  end
+  for dir, handle in pairs(sidebar.watchers) do
+    if not visible[dir] then
+      close_handle(handle)
+      sidebar.watchers[dir] = nil
+    end
+  end
+  for dir in pairs(visible) do
+    if not sidebar.watchers[dir] and not is_git_dir(dir) then
+      sidebar.watchers[dir] = start_watcher(dir, function(err, fname)
+        if err then
+          close_handle(sidebar.watchers[dir])
+          sidebar.watchers[dir] = nil
+          schedule_refresh(sidebar, fs.dirname(dir), true)
+          return
+        end
+        local visible_change = not fname or sidebar.show_hidden or not is_hidden(fname)
+        local git_change = fname ~= ".git"
+        if visible_change or git_change then
+          schedule_refresh(sidebar, visible_change and dir or nil, git_change)
+        end
+      end)
+    end
+  end
+end
+
+local function stop_watchers(sidebar)
+  for dir, handle in pairs(sidebar.watchers) do
+    close_handle(handle)
+    sidebar.watchers[dir] = nil
+  end
+  close_handle(sidebar.git_watcher)
+  sidebar.git_watcher, sidebar.git_watch_dir = nil, nil
+  close_handle(sidebar.timer)
+end
+
 local function refresh_git(sidebar)
   local root = git_root(sidebar.dir)
   if root ~= sidebar.git_root then
     sidebar.git_root, sidebar.git_status = root, {}
     highlight_git(sidebar)
   end
+  sync_git_watcher(sidebar, root)
   if not root or vim.fn.executable("git") == 0 then
     return
   end
@@ -91,16 +219,18 @@ local function refresh_git(sidebar)
   end)
 end
 
-local function scan(dir, show_hidden)
+local function scan(dir, show_hidden, quiet)
   local handle, err = uv.fs_scandir(dir)
   if not handle then
-    vim.notify(err, vim.log.levels.WARN)
+    if not quiet then
+      vim.notify(err, vim.log.levels.WARN)
+    end
     return
   end
 
   local entries = {}
   for name, kind in uv.fs_scandir_next, handle do
-    if show_hidden or (not hidden_names[name] and not vim.startswith(name, ".") and not vim.endswith(name, ".dvc")) then
+    if show_hidden or not is_hidden(name) then
       local path = fs.joinpath(dir, name)
       entries[#entries + 1] = {
         name = name,
@@ -120,6 +250,18 @@ local function scan(dir, show_hidden)
   return entries
 end
 
+local function same_entries(a, b)
+  if not a or not b or #a ~= #b then
+    return false
+  end
+  for i = 1, #a do
+    if a[i].name ~= b[i].name or a[i].directory ~= b[i].directory or a[i].target ~= b[i].target then
+      return false
+    end
+  end
+  return true
+end
+
 local function reveal(sidebar, path)
   local ancestors = {}
   for parent in fs.parents(path) do
@@ -133,9 +275,9 @@ local function reveal(sidebar, path)
   end
 end
 
-local function render(sidebar, selected)
-  local row = 1
-  local lines, entries = {}, {}
+local function render(sidebar, selected, fallback_row)
+  local row
+  local lines, entries, visible = {}, {}, {}
   local function add(entry, prefix)
     local suffix = entry.directory and "/" or ""
     local name = vim.fn.strtrans(entry.name) .. suffix
@@ -152,6 +294,7 @@ local function render(sidebar, selected)
   end
 
   local function visit(dir, indent)
+    visible[dir] = true
     if not sidebar.listings[dir] then
       sidebar.listings[dir] = scan(dir, sidebar.show_hidden) or {}
     end
@@ -178,7 +321,64 @@ local function render(sidebar, selected)
   highlight_git(sidebar)
   local title = vim.fn.strtrans(vim.fn.fnamemodify(dir, ":~")):gsub("%%", "%%%%")
   vim.wo[sidebar.win].winbar = title
-  api.nvim_win_set_cursor(sidebar.win, { row, 0 })
+  api.nvim_win_set_cursor(sidebar.win, { row or math.max(1, math.min(fallback_row or 1, math.max(1, #lines))), 0 })
+  sync_watchers(sidebar, visible)
+end
+
+local function refresh_tree(sidebar, dirs)
+  local changed = false
+  local dir = sidebar.dir
+  while not uv.fs_stat(dir) do
+    local parent = fs.dirname(dir)
+    if parent == dir then
+      return
+    end
+    dir = parent
+  end
+  if dir ~= sidebar.dir then
+    sidebar.dir, sidebar.listings, changed = dir, {}, true
+  else
+    for _, target in ipairs(vim.tbl_keys(dirs or sidebar.listings)) do
+      if sidebar.listings[target] then
+        local entries = scan(target, sidebar.show_hidden, true)
+        if not entries then
+          sidebar.listings[target], sidebar.expanded[target], changed = nil, nil, true
+          local parent = fs.dirname(target)
+          if sidebar.listings[parent] then
+            sidebar.listings[parent] = scan(parent, sidebar.show_hidden, true) or {}
+          end
+        elseif not same_entries(sidebar.listings[target], entries) then
+          sidebar.listings[target], changed = entries, true
+        end
+      end
+    end
+  end
+  if changed then
+    local row = api.nvim_win_get_cursor(sidebar.win)[1]
+    local entry = sidebar.entries[row]
+    render(sidebar, entry and entry.path, row)
+  end
+end
+
+function flush_refresh(sidebar)
+  if
+    sidebars[sidebar.tab] ~= sidebar
+    or not api.nvim_buf_is_valid(sidebar.buf)
+    or not api.nvim_win_is_valid(sidebar.win)
+  then
+    return
+  end
+  if api.nvim_get_current_tabpage() ~= sidebar.tab then
+    return
+  end
+  local dirs, git = sidebar.dirty_dirs, sidebar.dirty_git
+  sidebar.dirty_dirs, sidebar.dirty_git = {}, false
+  if next(dirs) then
+    refresh_tree(sidebar, dirs)
+  end
+  if git then
+    refresh_git(sidebar)
+  end
 end
 
 local browse
@@ -194,12 +394,23 @@ local function create_sidebar(tab, origin)
   vim.wo[win].winfixwidth = true
   vim.wo[win].winfixbuf = true
 
-  local sidebar = { buf = buf, win = win, origin = origin, expanded = {}, git_status = {} }
+  local sidebar = {
+    tab = tab,
+    buf = buf,
+    win = win,
+    origin = origin,
+    expanded = {},
+    git_status = {},
+    watchers = {},
+    dirty_dirs = {},
+    timer = assert(uv.new_timer()),
+  }
   sidebars[tab] = sidebar
   api.nvim_create_autocmd("BufWipeout", {
     buffer = buf,
     once = true,
     callback = function()
+      stop_watchers(sidebar)
       sidebars[tab] = nil
     end,
   })
@@ -276,6 +487,7 @@ function browse(dir, file)
   end
   sidebar.dir = dir
   sidebar.listings = { [dir] = entries }
+  sidebar.dirty_dirs, sidebar.dirty_git = {}, false
   if file then
     reveal(sidebar, file)
   end
@@ -284,22 +496,32 @@ function browse(dir, file)
   refresh_git(sidebar)
 end
 
-local function refresh_current_git()
+local function refresh_current(ev)
   local sidebar = sidebars[api.nvim_get_current_tabpage()]
-  if sidebar then
-    refresh_git(sidebar)
+  if not sidebar then
+    return
   end
+  if ev.event == "BufWritePost" then
+    local file = api.nvim_buf_get_name(ev.buf)
+    if file ~= "" then
+      refresh_tree(sidebar, { [fs.dirname(file)] = true })
+    end
+  else
+    sidebar.dirty_dirs, sidebar.dirty_git = {}, false
+    refresh_tree(sidebar)
+  end
+  refresh_git(sidebar)
 end
 
 local group = api.nvim_create_augroup("config.explorer", { clear = true })
 api.nvim_create_autocmd({ "BufWritePost", "FocusGained", "TabEnter" }, {
   group = group,
-  callback = refresh_current_git,
+  callback = refresh_current,
 })
 api.nvim_create_autocmd("User", {
   group = group,
   pattern = "LazyGitClosed",
-  callback = refresh_current_git,
+  callback = refresh_current,
 })
 
 vim.keymap.set("n", "<leader>fe", function()
