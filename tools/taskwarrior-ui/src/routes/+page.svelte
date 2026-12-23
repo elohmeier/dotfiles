@@ -53,7 +53,7 @@
 	const stateCount = (status: string) => tasks.filter((task) => matches(task, { status })).length;
 	const inboxReview = $derived(filters.status === 'open' && filters.project === 'Inbox' && filters.scope !== 'exact');
 	const areaTasks = $derived(tasks.filter((task) => matches(task, { ...filters, status: view === 'activity' ? 'all' : filters.status, area: '', project: '', page: '', q: '', outcome: '', tag: '' })));
-	const areas = $derived([...new Set(['Debeka', 'Convexio', 'Family', 'Housing', 'Personal', 'Nerdworks', 'Fraam', 'Inbox', ...areaTasks.map((task) => task.area).filter(Boolean)])]);
+	const areas = $derived([...new Set(['Convexio', 'Family', 'Housing', 'Personal', 'Nerdworks', 'Fraam', 'Inbox', ...areaTasks.map((task) => task.area).filter(Boolean)])]);
 	const projectTasks = $derived(areaTasks.filter((task) => !filters.area || task.area === filters.area));
 	const projects = $derived([...new Set(projectTasks.flatMap((t) => t.project ? t.project.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.')) : []))].sort((a, b) => a.localeCompare(b)));
 	const pages = $derived([...new Set(tasks.map((t) => t.page).filter(Boolean))].sort((a, b) => a.localeCompare(b)));

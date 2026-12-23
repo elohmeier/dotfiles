@@ -109,15 +109,15 @@ def test_quoted_search_matches_and_highlights_literal_text(client):
         [
             app.message(
                 "user",
-                "debeka elasticsearch " + "padding " * 35 + "Debeka-ElasticSearch",
+                "acme elasticsearch " + "padding " * 35 + "Acme-ElasticSearch",
             ),
             app.message("assistant", "Deployment complete."),
         ],
     )
     for similar in (
-        "debeka elasticsearch",
-        "debeka/elasticsearch",
-        "debeka-elasticsearches",
+        "acme elasticsearch",
+        "acme/elasticsearch",
+        "acme-elasticsearches",
     ):
         app.write_claude(
             store, cwd, "Similar", [app.message("user", f"Deployment for {similar}")]
@@ -126,25 +126,25 @@ def test_quoted_search_matches_and_highlights_literal_text(client):
     def search(query):
         return http.get("/api/sessions", query_string={"q": query}).json
 
-    [match] = search('"debeka-elasticsearch"')
+    [match] = search('"acme-elasticsearch"')
     assert match["ref"] == wanted.ref
-    assert "\x02Debeka-ElasticSearch\x03" in match["snippet"]
+    assert "\x02Acme-ElasticSearch\x03" in match["snippet"]
     assert match["match_line"] is not None
     assert [
-        r["ref"] for r in search('deployment "debeka-elasticsearch" agent:claude')
+        r["ref"] for r in search('deployment "acme-elasticsearch" agent:claude')
     ] == [wanted.ref]
-    assert len(search("debeka-elasticsearch")) == 4
+    assert len(search("acme-elasticsearch")) == 4
     detail = http.get(
         "/api/session",
         query_string={
             "ref": wanted.ref,
             "line": match["match_line"],
-            "q": '"debeka-elasticsearch" depl agent:claude',
+            "q": '"acme-elasticsearch" depl agent:claude',
         },
     ).json
     assert detail["focus"] == detail["messages"][0]["id"]
     assert detail["highlights"] == {
-        "literal": ["debeka-elasticsearch"],
+        "literal": ["acme-elasticsearch"],
         "indexed": ["Deployment"],
     }
 
