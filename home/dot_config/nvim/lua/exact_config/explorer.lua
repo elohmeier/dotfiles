@@ -2,7 +2,9 @@ local api, fs, uv = vim.api, vim.fs, vim.uv
 local icons = require("config.icons")
 local M = {}
 local sidebars = {}
+local clipboard = {}
 local git_namespace = api.nvim_create_namespace("config.explorer.git")
+local clipboard_namespace = api.nvim_create_namespace("config.explorer.clipboard")
 local hidden_names = {
   __pycache__ = true,
   ["dprint.json"] = true,
@@ -112,6 +114,64 @@ local function highlight_git(sidebar)
       })
     end
   end
+end
+
+local function highlight_clipboard(sidebar)
+  local buf = sidebar.buf
+  api.nvim_buf_clear_namespace(buf, clipboard_namespace, 0, -1)
+  for row, entry in ipairs(sidebar.entries) do
+    local action = not entry.up and clipboard[entry.path]
+    if action then
+      api.nvim_buf_set_extmark(buf, clipboard_namespace, row - 1, 0, {
+        virt_text = {
+          { action == "cut" and " [cut]" or " [copy]", action == "cut" and "DiagnosticError" or "DiagnosticInfo" },
+        },
+        virt_text_pos = "eol",
+      })
+    end
+  end
+end
+
+local function refresh_clipboard()
+  for _, sidebar in pairs(sidebars) do
+    if api.nvim_buf_is_valid(sidebar.buf) then
+      highlight_clipboard(sidebar)
+    end
+  end
+end
+
+local function copy_path(src, dst)
+  local stat = assert(uv.fs_lstat(src))
+  if stat.type == "link" then
+    assert(uv.fs_symlink(assert(uv.fs_readlink(src)), dst))
+  elseif stat.type == "directory" then
+    vim.fn.mkdir(dst, "p")
+    local handle = assert(uv.fs_scandir(src))
+    for name in uv.fs_scandir_next, handle do
+      copy_path(fs.joinpath(src, name), fs.joinpath(dst, name))
+    end
+  else
+    assert(uv.fs_copyfile(src, dst))
+  end
+end
+
+local function rename_buffers(old, new)
+  local prefix = old .. "/"
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    local name = api.nvim_buf_get_name(buf)
+    if name == old then
+      pcall(api.nvim_buf_set_name, buf, new)
+    elseif vim.startswith(name, prefix) then
+      pcall(api.nvim_buf_set_name, buf, new .. name:sub(#old + 1))
+    end
+  end
+end
+
+local function target_dir(sidebar, entry)
+  if not entry or entry.up then
+    return sidebar.dir
+  end
+  return entry.directory and entry.path or fs.dirname(entry.path)
 end
 
 local flush_refresh
@@ -319,6 +379,7 @@ local function render(sidebar, selected, fallback_row)
   api.nvim_buf_set_lines(sidebar.buf, 0, -1, false, lines)
   vim.bo[sidebar.buf].modifiable = false
   highlight_git(sidebar)
+  highlight_clipboard(sidebar)
   local title = vim.fn.strtrans(vim.fn.fnamemodify(dir, ":~")):gsub("%%", "%%%%")
   vim.wo[sidebar.win].winbar = title
   api.nvim_win_set_cursor(sidebar.win, { row or math.max(1, math.min(fallback_row or 1, math.max(1, #lines))), 0 })
@@ -424,28 +485,133 @@ local function create_sidebar(tab, origin)
     browse(sidebar.dir, entry and entry.path)
   end
 
-  local function open()
+  local function map(lhs, rhs, desc)
+    vim.keymap.set("n", lhs, rhs, { buffer = buf, desc = desc })
+  end
+
+  local function open(cmd)
     local entry = selected_entry()
     if not entry then
       return
     end
     if entry.up then
-      browse(entry.path, sidebar.dir)
+      if not cmd then
+        browse(entry.path, sidebar.dir)
+      end
       return
     end
     if entry.directory then
-      sidebar.expanded[entry.path] = not sidebar.expanded[entry.path] or nil
-      render(sidebar, entry.path)
+      if not cmd then
+        sidebar.expanded[entry.path] = not sidebar.expanded[entry.path] or nil
+        render(sidebar, entry.path)
+      end
       return
     end
 
+    if cmd == "tabedit" then
+      vim.cmd.tabedit({ args = { entry.path }, magic = { file = false, bar = false } })
+      return
+    end
     local editor = editing_window(sidebar)
-      or api.nvim_open_win(api.nvim_create_buf(true, false), false, { split = "right", win = win })
+    if not editor then
+      editor = api.nvim_open_win(api.nvim_create_buf(true, false), false, { split = "right", win = win })
+      cmd = "edit"
+    end
     api.nvim_set_current_win(editor)
-    vim.cmd.edit({ args = { entry.path }, magic = { file = false, bar = false } })
+    vim.cmd[cmd or "edit"]({ args = { entry.path }, magic = { file = false, bar = false } })
   end
 
-  vim.keymap.set("n", "<CR>", open, { buffer = buf, desc = "Open file or toggle folder" })
+  local function add_entry(as_dir)
+    local base = target_dir(sidebar, selected_entry())
+    vim.ui.input({ prompt = as_dir and "Add directory: " or "Add: " }, function(name)
+      if not name or name == "" then
+        return
+      end
+      local is_dir = as_dir or vim.endswith(name, "/")
+      local dst = fs.normalize(fs.joinpath(base, name))
+      if uv.fs_lstat(dst) then
+        vim.notify("Already exists: " .. dst, vim.log.levels.WARN)
+        return
+      end
+      if is_dir then
+        vim.fn.mkdir(dst, "p")
+      else
+        vim.fn.mkdir(fs.dirname(dst), "p")
+        assert(uv.fs_close(assert(uv.fs_open(dst, "wx", 420))))
+      end
+      browse(sidebar.dir, dst)
+    end)
+  end
+
+  local function relocate(mode)
+    local entry = selected_entry()
+    if not entry or entry.up then
+      return
+    end
+    local is_rename = mode == "rename"
+    local base = is_rename and fs.dirname(entry.path) or sidebar.dir
+    local default = is_rename and entry.name or (fs.relpath(sidebar.dir, entry.path) or entry.name)
+    local prompts = { rename = "Rename: ", move = "Move to: ", copy = "Copy to: " }
+    vim.ui.input({ prompt = prompts[mode], default = default }, function(input)
+      if not input or input == "" or input == default then
+        return
+      end
+      local dst = vim.startswith(input, "/") and fs.normalize(input) or fs.normalize(fs.joinpath(base, input))
+      local stat = uv.fs_stat(dst)
+      if not is_rename and stat and stat.type == "directory" then
+        dst = fs.joinpath(dst, entry.name)
+      end
+      if dst == entry.path or vim.startswith(dst, entry.path .. "/") then
+        vim.notify("Invalid destination: " .. dst, vim.log.levels.WARN)
+        return
+      end
+      if uv.fs_lstat(dst) and not (is_rename and dst:lower() == entry.path:lower()) then
+        vim.notify("Already exists: " .. dst, vim.log.levels.WARN)
+        return
+      end
+      vim.fn.mkdir(fs.dirname(dst), "p")
+      if mode == "copy" then
+        copy_path(entry.path, dst)
+      else
+        assert(uv.fs_rename(entry.path, dst))
+        rename_buffers(entry.path, dst)
+        if clipboard[entry.path] then
+          clipboard[dst], clipboard[entry.path] = clipboard[entry.path], nil
+        end
+      end
+      browse(sidebar.dir, dst)
+    end)
+  end
+
+  local function mark_clipboard(action)
+    local entry = selected_entry()
+    if not entry or entry.up then
+      return
+    end
+    clipboard[entry.path] = clipboard[entry.path] == action and nil or action
+    refresh_clipboard()
+  end
+
+  local function jump_git(step)
+    local n = #sidebar.entries
+    if n == 0 then
+      return
+    end
+    local cur = api.nvim_win_get_cursor(win)[1]
+    for i = 1, n do
+      local row = ((cur - 1 + i * step) % n) + 1
+      local entry = sidebar.entries[row]
+      local hl = not entry.up and sidebar.git_status[entry.path]
+      if hl and hl ~= "Comment" and not (entry.directory and sidebar.expanded[entry.path]) then
+        api.nvim_win_set_cursor(win, { row, 0 })
+        return
+      end
+    end
+  end
+
+  map("<CR>", function()
+    open()
+  end, "Open file or toggle folder")
   vim.keymap.set({ "n", "i" }, "<2-LeftMouse>", function()
     local pos = vim.fn.getmousepos()
     if pos.winid == win and pos.line > 0 and vim.fn.screenpos(win, pos.line, 1).row == pos.screenrow then
@@ -454,22 +620,142 @@ local function create_sidebar(tab, origin)
       open()
     end
   end, { buffer = buf, desc = "Open file or toggle folder" })
+  map("s", function()
+    open("vsplit")
+  end, "Open in vertical split")
+  map("S", function()
+    open("split")
+  end, "Open in horizontal split")
+  map("t", function()
+    open("tabedit")
+  end, "Open in new tab")
 
-  vim.keymap.set("n", ".", function()
+  map(".", function()
     local entry = selected_entry()
     if entry and entry.directory then
       browse(entry.path)
     end
-  end, { buffer = buf, desc = "Set tree root to folder" })
-  vim.keymap.set("n", "<BS>", function()
+  end, "Set tree root to folder")
+  map("<BS>", function()
     browse(fs.dirname(sidebar.dir), sidebar.dir)
-  end, { buffer = buf, desc = "Parent directory" })
-  vim.keymap.set("n", "R", reload, { buffer = buf, desc = "Refresh listing" })
-  vim.keymap.set("n", "H", function()
+  end, "Parent directory")
+  map("C", function()
+    local entry = selected_entry()
+    if not entry or entry.up then
+      return
+    end
+    local dir = (entry.directory and sidebar.expanded[entry.path]) and entry.path or fs.dirname(entry.path)
+    if sidebar.expanded[dir] then
+      sidebar.expanded[dir] = nil
+      render(sidebar, dir)
+    end
+  end, "Collapse folder")
+  map("z", function()
+    local entry = selected_entry()
+    local top = entry and entry.path
+    if top then
+      while fs.dirname(top) ~= sidebar.dir and fs.dirname(top) ~= top do
+        top = fs.dirname(top)
+      end
+    end
+    sidebar.expanded = {}
+    render(sidebar, top)
+  end, "Collapse all folders")
+  map("]g", function()
+    jump_git(1)
+  end, "Next git change")
+  map("[g", function()
+    jump_git(-1)
+  end, "Previous git change")
+
+  map("a", function()
+    add_entry(false)
+  end, "Add file")
+  map("A", function()
+    add_entry(true)
+  end, "Add directory")
+  map("r", function()
+    relocate("rename")
+  end, "Rename")
+  map("m", function()
+    relocate("move")
+  end, "Move")
+  map("c", function()
+    relocate("copy")
+  end, "Copy")
+  map("d", function()
+    local entry = selected_entry()
+    if not entry or entry.up then
+      return
+    end
+    local label = entry.name .. (entry.directory and "/" or "")
+    if vim.fn.confirm("Delete " .. label .. "?", "&Yes\n&No", 2) ~= 1 then
+      return
+    end
+    fs.rm(entry.path, { recursive = true, force = true })
+    clipboard[entry.path] = nil
+    refresh_tree(sidebar)
+    refresh_git(sidebar)
+  end, "Delete")
+
+  map("y", function()
+    mark_clipboard("copy")
+  end, "Mark for copy")
+  map("x", function()
+    mark_clipboard("cut")
+  end, "Mark for cut")
+  map("<C-r>", function()
+    clipboard = {}
+    refresh_clipboard()
+  end, "Clear clipboard")
+  map("p", function()
+    if not next(clipboard) then
+      return
+    end
+    local dest_dir = target_dir(sidebar, selected_entry())
+    local items = clipboard
+    clipboard = {}
+    local last
+    for src, action in pairs(items) do
+      local dst = fs.joinpath(dest_dir, fs.basename(src))
+      if not uv.fs_lstat(src) then
+        vim.notify("Missing source: " .. src, vim.log.levels.WARN)
+      elseif dst == src or vim.startswith(dst, src .. "/") or uv.fs_lstat(dst) then
+        vim.notify("Cannot paste to: " .. dst, vim.log.levels.WARN)
+      else
+        if action == "cut" then
+          assert(uv.fs_rename(src, dst))
+          rename_buffers(src, dst)
+        else
+          copy_path(src, dst)
+        end
+        last = dst
+      end
+    end
+    refresh_clipboard()
+    if last then
+      browse(sidebar.dir, last)
+    end
+  end, "Paste from clipboard")
+
+  map("R", reload, "Refresh listing")
+  map("H", function()
     sidebar.show_hidden = not sidebar.show_hidden
     reload()
-  end, { buffer = buf, desc = "Toggle hidden entries" })
-  vim.keymap.set("n", "q", "<cmd>close<cr>", { buffer = buf, desc = "Close file sidebar" })
+  end, "Toggle hidden entries")
+  map("?", function()
+    local maps = vim.tbl_filter(function(m)
+      return m.desc ~= nil
+    end, api.nvim_buf_get_keymap(buf, "n"))
+    table.sort(maps, function(a, b)
+      return a.lhs < b.lhs
+    end)
+    local lines = vim.tbl_map(function(m)
+      return string.format("%-14s %s", m.lhs, m.desc)
+    end, maps)
+    vim.lsp.util.open_floating_preview(lines, "text", { border = "rounded", focusable = false })
+  end, "Show help")
+  map("q", "<cmd>close<cr>", "Close file sidebar")
   return sidebar
 end
 
