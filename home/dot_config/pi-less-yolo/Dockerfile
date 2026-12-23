@@ -110,7 +110,7 @@ RUN set -e \
 
 # Pin the CLIs together so rebuilding gives a reproducible agent toolchain.
 RUN npm install -g "@earendil-works/pi-coding-agent@1.10.0" \
-    "@openai/codex@0.179.0" "@anthropic-ai/claude-code@2.1.356"
+    "@openai/codex@0.179.0" "@anthropic-ai/claude-code@2.1.357"
 
 # Complete Claude's native binary installation even when npm skips postinstall.
 RUN node /usr/local/lib/node_modules/@anthropic-ai/claude-code/install.cjs \
