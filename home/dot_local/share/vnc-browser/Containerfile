@@ -1,4 +1,4 @@
-FROM registry.fedoraproject.org/fedora:44
+FROM registry.fedoraproject.org/fedora:44@sha256:b41ade077b5e1c683a42508e6a5735a85a07f22fd9840fa5738df83a2e77acba
 
 RUN dnf install -y -q \
     tigervnc-x11-server tigervnc-server-common novnc python3-websockify \
