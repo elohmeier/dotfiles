@@ -23,7 +23,7 @@ rel() { curl -fsSL "$1/$2/releases/download/$3"; }
 # renovate: datasource=github-releases depName=twpayne/chezmoi
 CHEZMOI_V=v2.74.2
 # renovate: datasource=github-releases depName=fish-shell/fish-shell
-FISH_V=4.9.3
+FISH_V=4.10.0
 # renovate: datasource=github-releases depName=junegunn/fzf
 FZF_V=v0.76.0
 # renovate: datasource=github-releases depName=derailed/k9s
