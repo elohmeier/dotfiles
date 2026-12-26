@@ -42,12 +42,16 @@ install-skills:
     "{{ lookPath "npx" }}" --yes skills add "{{ .chezmoi.workingTree }}/skills" --skill '*' --agent claude-code --agent codex --global --yes
     shopt -s nullglob
     for setup in "$HOME"/repos/*/*/skills/setup.sh; do
-        [ -x "$setup" ] && "$setup" --force
+        if [ -x "$setup" ]; then
+            "$setup" --force
+        fi
     done
     for dir in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.codex/skills"; do
         [ -d "$dir" ] || continue
         for link in "$dir"/*; do
-            [ -L "$link" ] && [ ! -e "$link" ] && rm -f -- "$link"
+            if [ -L "$link" ] && [ ! -e "$link" ]; then
+                rm -f -- "$link"
+            fi
         done
     done
 
