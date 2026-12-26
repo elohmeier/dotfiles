@@ -1,4 +1,4 @@
-# Global Claude Configuration
+# Global Agent Configuration
 
 ## Available CLI Tools
 
@@ -20,7 +20,7 @@ These tools are installed and available for use:
 
 Repositories are organized under `$HOME/repos` using the pattern:
 
-```
+```text
 $HOME/repos/<host>/<owner>/<repo>
 ```
 
@@ -39,4 +39,9 @@ h claude-code             # Search and cd to repo by name (case-insensitive)
 h https://github.com/...  # Clone from any URL
 ```
 
-Use `h` to fetch reference implementations. The CLAUDE.md in this dotfiles repo lists useful repos under "Relevant Sources".
+Use `h` to fetch reference implementations. The `AGENTS.md` in this dotfiles repo lists useful repos under "Relevant Sources".
+
+## Conventions
+
+- Repository-level instructions live in `AGENTS.md` (do not create `CLAUDE.md` or `.claude/skills` symlinks).
+- Repo-local skills live under `.agents/skills/<name>/SKILL.md` (or `skills/` with `.agents/skills -> ../skills`).
