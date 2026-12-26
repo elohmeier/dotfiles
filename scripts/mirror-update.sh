@@ -25,7 +25,7 @@ CHEZMOI_V=v2.74.2
 # renovate: datasource=github-releases depName=fish-shell/fish-shell
 FISH_V=4.10.0
 # renovate: datasource=github-releases depName=junegunn/fzf
-FZF_V=v0.76.0
+FZF_V=v0.77.0
 # renovate: datasource=github-releases depName=derailed/k9s
 K9S_V=v0.60.0
 # renovate: datasource=github-releases depName=mjakob-gh/build-static-tmux versioning=loose
