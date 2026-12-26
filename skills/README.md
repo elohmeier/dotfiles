@@ -45,6 +45,7 @@ directories as described in the [sandbox documentation](../home/dot_config/pi-le
 | `agent-publish`             | Publish project artifacts through shared Caddy       |
 | `apply-telemetry-semantics` | Apply OTel Semantic Conventions and ECS semantics    |
 | `chezmoi`                   | Manage and troubleshoot chezmoi dotfiles             |
+| `ebook`                     | EPUB inspector/reader and Zettelkasten note helper   |
 | `fabric`                    | Fabric.js geometry, rendering, and serialization     |
 | `grafana`                   | Grafana dashboards and scenes app plugins            |
 | `human-centered-design`     | Human-centered design and usability reviews          |

@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# ebook — agent-friendly EPUB inspector / reader
+# Subcommands: meta, toc, text, section, search, files, chapter, cache-clear
+
+set -euo pipefail
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/ebook"
+mkdir -p "$CACHE_DIR"
+
+# Pandoc extensions to disable so Calibre's leftover HTML/attr cruft is stripped.
+PANDOC_FMT='markdown-raw_html-bracketed_spans-fenced_divs-native_spans-native_divs-header_attributes-link_attributes'
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+need() { command -v "$1" >/dev/null 2>&1 || die "missing required tool: $1"; }
+
+check_deps() {
+  need unzip
+  need xmllint
+  need pandoc
+}
+
+cache_path() {
+  local epub="$1"
+  local key
+  key=$(realpath "$epub" | sha1sum | awk '{print $1}')
+  printf '%s/%s.md' "$CACHE_DIR" "$key"
+}
+
+# Convert epub → clean markdown, cached by realpath+mtime.
+ensure_markdown() {
+  local epub="$1"
+  [[ -f "$epub" ]] || die "no such file: $epub"
+  local out
+  out=$(cache_path "$epub")
+  if [[ ! -f "$out" || "$epub" -nt "$out" ]]; then
+    pandoc "$epub" -t "$PANDOC_FMT" -o "$out" 2>/dev/null
+  fi
+  printf '%s\n' "$out"
+}
+
+opf_path() {
+  unzip -p "$1" META-INF/container.xml \
+    | xmllint --xpath 'string(//*[local-name()="rootfile"]/@full-path)' - 2>/dev/null
+}
+
+cmd_meta() {
+  local epub="${1:-}"
+  [[ -n "$epub" ]] || die "usage: ebook meta <file.epub>"
+  [[ -f "$epub" ]] || die "no such file: $epub"
+  local opf opf_xml
+  opf=$(opf_path "$epub")
+  [[ -n "$opf" ]] || die "could not locate OPF in $epub"
+  opf_xml=$(unzip -p "$epub" "$opf")
+
+  local field
+  for field in title creator language date publisher identifier description subject; do
+    while IFS= read -r v; do
+      [[ -n "$v" ]] && printf '%-12s %s\n' "$field:" "$v"
+    done < <(
+      printf '%s' "$opf_xml" \
+        | xmllint --xpath "//*[local-name()=\"$field\"]/text()" - 2>/dev/null \
+        | awk 'NF { $1=$1; print }'
+    )
+  done
+}
+
+cmd_toc() {
+  local epub="${1:-}"
+  [[ -n "$epub" ]] || die "usage: ebook toc <file.epub>"
+  local md
+  md=$(ensure_markdown "$epub")
+  grep -n '^#\{1,6\} ' "$md" \
+    | sed -E 's/\xC2\xA0/ /g; s/[[:space:]]+/ /g'
+}
+
+cmd_text() {
+  local epub="${1:-}"
+  [[ -n "$epub" ]] || die "usage: ebook text <file.epub>"
+  local md
+  md=$(ensure_markdown "$epub")
+  cat "$md"
+}
+
+cmd_section() {
+  local epub="${1:-}"
+  local pattern="${2:-}"
+  [[ -n "$epub" && -n "$pattern" ]] || die "usage: ebook section <file.epub> <heading-regex>"
+  local md
+  md=$(ensure_markdown "$epub")
+  # Match any heading line whose text contains the pattern; stop at next heading.
+  awk -v pat="$pattern" '
+    /^#+ / {
+      if (capture) exit
+      if ($0 ~ pat) { capture=1; print; next }
+    }
+    capture { print }
+  ' "$md"
+}
+
+cmd_search() {
+  local epub="${1:-}"
+  shift || true
+  [[ -n "$epub" && $# -gt 0 ]] || die "usage: ebook search <file.epub> [rg-flags] <pattern>"
+  local md
+  md=$(ensure_markdown "$epub")
+  if command -v rg >/dev/null 2>&1; then
+    rg --no-heading --color=never "$@" "$md"
+  else
+    grep -n -i "$@" "$md"
+  fi
+}
+
+cmd_files() {
+  local epub="${1:-}"
+  [[ -n "$epub" ]] || die "usage: ebook files <file.epub>"
+  unzip -l "$epub"
+}
+
+cmd_cite() {
+  local epub="${1:-}"
+  [[ -n "$epub" ]] || die "usage: ebook cite <file.epub>"
+  [[ -f "$epub" ]] || die "no such file: $epub"
+  local opf opf_xml title creator date publisher
+  opf=$(opf_path "$epub")
+  [[ -n "$opf" ]] || die "could not locate OPF in $epub"
+  opf_xml=$(unzip -p "$epub" "$opf")
+
+  # First value for each field; trim, dedupe whitespace.
+  title=$(printf '%s' "$opf_xml" \
+    | xmllint --xpath '(//*[local-name()="title"])[1]/text()' - 2>/dev/null \
+    | awk '{$1=$1; print}' | head -1)
+  creator=$(printf '%s' "$opf_xml" \
+    | xmllint --xpath '(//*[local-name()="creator"])[1]/text()' - 2>/dev/null \
+    | awk '{$1=$1; print}' | head -1)
+  date=$(printf '%s' "$opf_xml" \
+    | xmllint --xpath '(//*[local-name()="date"])[1]/text()' - 2>/dev/null \
+    | awk '{$1=$1; print}' | head -1)
+  publisher=$(printf '%s' "$opf_xml" \
+    | xmllint --xpath '(//*[local-name()="publisher"])[1]/text()' - 2>/dev/null \
+    | awk '{$1=$1; print}' | head -1)
+
+  # Extract just a 4-digit year if present.
+  local year
+  year=$(printf '%s' "$date" | grep -oE '[0-9]{4}' | head -1)
+
+  # Build: "Author, *Title* (Year, Publisher)"
+  local out="${creator:-Unknown}, *${title:-Unknown}*"
+  if [[ -n "$year" && -n "$publisher" && "$publisher" != "UNKNOWN" ]]; then
+    out+=" (${year}, ${publisher})"
+  elif [[ -n "$year" ]]; then
+    out+=" (${year})"
+  elif [[ -n "$publisher" && "$publisher" != "UNKNOWN" ]]; then
+    out+=" (${publisher})"
+  fi
+  printf '%s\n' "$out"
+}
+
+cmd_chapter() {
+  local epub="${1:-}"
+  local internal="${2:-}"
+  [[ -n "$epub" && -n "$internal" ]] || die "usage: ebook chapter <file.epub> <internal-path>"
+  unzip -p "$epub" "$internal" | pandoc -f html -t plain 2>/dev/null
+}
+
+cmd_cache_clear() {
+  local target="${1:-}"
+  if [[ -z "$target" || "$target" == "--all" ]]; then
+    rm -rf "$CACHE_DIR"
+    mkdir -p "$CACHE_DIR"
+    printf 'cleared %s\n' "$CACHE_DIR"
+  else
+    local path
+    path=$(cache_path "$target")
+    rm -f "$path"
+    printf 'cleared %s\n' "$path"
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+ebook — EPUB inspector / reader for agentic use
+
+Usage:
+  ebook meta     <file.epub>                    title/author/language/date/etc.
+  ebook toc      <file.epub>                    heading outline (line-numbered)
+  ebook text     <file.epub>                    full markdown to stdout
+  ebook section  <file.epub> <heading-regex>    extract one section
+  ebook search   <file.epub> [rg-flags] <pat>   search the text (rg if installed)
+  ebook cite     <file.epub>                    one-line citation (for note headers)
+  ebook files    <file.epub>                    list internal files (zip view)
+  ebook chapter  <file.epub> <internal-path>    extract one xhtml file as plain text
+  ebook cache-clear [file.epub | --all]
+
+Cache: $XDG_CACHE_HOME/ebook (or ~/.cache/ebook)
+EOF
+}
+
+main() {
+  check_deps
+  local sub="${1:-}"
+  shift || true
+  case "$sub" in
+    meta)         cmd_meta "$@" ;;
+    toc)          cmd_toc "$@" ;;
+    text)         cmd_text "$@" ;;
+    section)      cmd_section "$@" ;;
+    search)       cmd_search "$@" ;;
+    files)        cmd_files "$@" ;;
+    cite)         cmd_cite "$@" ;;
+    chapter)      cmd_chapter "$@" ;;
+    cache-clear)  cmd_cache_clear "$@" ;;
+    ""|-h|--help|help) usage ;;
+    *) die "unknown subcommand: $sub (try 'ebook help')" ;;
+  esac
+}
+
+main "$@"

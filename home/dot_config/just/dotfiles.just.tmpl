@@ -35,9 +35,21 @@ install-fonts:
     "{{ lookPath "bash" }}" "{{ .chezmoi.workingTree }}/scripts/install-fonts.sh"
 
 {{ end -}}
-# Install or update agent skills for Claude Code and Codex
+# Install or update agent skills from dotfiles and local skill repos
 install-skills:
+    #!/usr/bin/env bash
+    set -euo pipefail
     "{{ lookPath "npx" }}" --yes skills add "{{ .chezmoi.workingTree }}/skills" --skill '*' --agent claude-code --agent codex --global --yes
+    shopt -s nullglob
+    for setup in "$HOME"/repos/*/*/skills/setup.sh; do
+        [ -x "$setup" ] && "$setup" --force
+    done
+    for dir in "$HOME/.agents/skills" "$HOME/.claude/skills" "$HOME/.codex/skills"; do
+        [ -d "$dir" ] || continue
+        for link in "$dir"/*; do
+            [ -L "$link" ] && [ ! -e "$link" ] && rm -f -- "$link"
+        done
+    done
 
 {{- if eq .chezmoi.os "linux" }}
 # Grant this user TPM access through run0/polkit; then run setup-tpm-ssh
