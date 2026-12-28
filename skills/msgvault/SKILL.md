@@ -74,7 +74,9 @@ Key flags:
 - `--body auto|html|text` — `auto` (default) renders HTML messages via offline, tracker-blocked headless Chrome (`--host-resolver-rules="MAP * ~NOTFOUND"` + strict CSP + `cid:` inlining) with an invisible positioned text layer for full-text search, and plain-text messages natively in Typst.
 - `--embed eml|all|none` — embeds original `.eml` by default in `archive` mode (`none` in `print` mode); `all` also embeds extracted attachments as PDF/A-3 supplements.
 - `--standard a-3b|a-3u|a-3a|a-2b` — defaults to `a-3b` (required for embedded `.eml`; `a-2b` requires `--embed none`).
-- `--extract-attachments DIR` — writes sanitized attachments alongside the PDF for separate DMS ingestion.
+- `--extract-attachments DIR` — writes sanitized attachments alongside the PDF for separate DMS ingestion (automatically disables inline attachment rendering unless `--inline-attachments` is also passed).
+- `--inline-attachments / --no-inline-attachments` — appends rendered PDF, Office (via LibreOffice), image, and text attachment pages as a linked, searchable appendix (on by default unless `--extract-attachments` is used).
+- `--max-attachment-pages N` — limits rendered pages per PDF/Office attachment (default `10`, `0` = unlimited).
 - `--open` — opens the generated PDF immediately after compilation.
 
 ### Aggregation Commands
