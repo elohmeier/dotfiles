@@ -6,7 +6,7 @@ require (
 	github.com/grafana/grafana/apps/dashboard v0.0.0-20260915110713-3db12332b664
 	github.com/grafana/grafana/pkg/apimachinery v0.0.0-20260915110713-3db12332b664
 	github.com/prometheus/prometheus v0.317.0
-	k8s.io/apimachinery v0.37.3
+	k8s.io/apimachinery v0.38.0
 	k8s.io/kube-openapi v0.0.0-20261124193638-7c5f465a2be7
 )
 
@@ -25,7 +25,7 @@ require (
 	github.com/dennwc/varint v1.0.0 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
-	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
+	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.4 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -134,5 +134,6 @@ require (
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
+	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
