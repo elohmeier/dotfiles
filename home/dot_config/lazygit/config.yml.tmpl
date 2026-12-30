@@ -1,6 +1,10 @@
 # vim: ft=yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jesseduffield/lazygit/master/schema/config.json
 
+update:
+  method: never
+  days: 0
+
 gui:
   border: rounded
 {{- $themeContent := includeTemplate "lazygit-theme" . -}}
