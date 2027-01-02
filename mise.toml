@@ -2,7 +2,7 @@
 chezmoi = "2.75.1"
 dprint = "0.67.2"
 gitleaks = "8.30.1"
-hk = "2.19.0"
+hk = "2.20.0"
 jq = "1.8.2"
 node = "26"
 shellcheck = "0.12.0"
