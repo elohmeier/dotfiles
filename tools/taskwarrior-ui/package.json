@@ -14,7 +14,7 @@
     "prepare": "svelte-kit sync"
   },
   "devDependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist": "^6.0.0",
     "@internationalized/date": "^3.12.4",
     "@lucide/svelte": "^1.70.0",
     "@sveltejs/adapter-static": "^4.0.0",
